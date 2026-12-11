@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-reels-factory"
+version = "0.1.0"
+description = "Локальное Windows-приложение для подготовки Instagram Reels"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "PySide6-Essentials>=6.7,<7",
+    "PySide6-Addons>=6.7,<7",
+]
+
+[project.optional-dependencies]
+speech = ["faster-whisper>=1.1,<2"]
+dev = ["pytest>=8,<9"]
+
+[project.scripts]
+ai-reels-factory = "ai_reels_factory.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
