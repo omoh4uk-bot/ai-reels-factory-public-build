@@ -2,6 +2,9 @@ name: Windows standalone application smoke build
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/BUILD_TRIGGER.md'
 
 concurrency:
   group: windows-smoke-${{ github.ref }}
