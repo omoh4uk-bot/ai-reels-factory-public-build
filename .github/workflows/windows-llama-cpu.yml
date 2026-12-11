@@ -1,0 +1,71 @@
+name: Windows llama.cpp AVX CPU compatibility build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/windows-llama-cpu.yml"
+      - "docs/SEMANTIC_ANALYSIS.md"
+
+concurrency:
+  group: windows-llama-avx-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-llama-cpu:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout AI Reels Factory
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned llama.cpp source
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: b13171
+          path: llama.cpp
+
+      - name: Configure AVX-only CPU build
+        shell: pwsh
+        run: |
+          cmake -S llama.cpp -B build/llama -A x64 -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=OFF -DGGML_AVX_VNNI=OFF -DGGML_BMI2=OFF -DGGML_AVX512=OFF -DGGML_OPENMP=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_APP=OFF
+
+          $cache = Get-Content build/llama/CMakeCache.txt -Raw
+          $required = @(
+            "GGML_NATIVE:BOOL=OFF",
+            "GGML_AVX:BOOL=ON",
+            "GGML_AVX2:BOOL=OFF",
+            "GGML_BMI2:BOOL=OFF",
+            "GGML_AVX512:BOOL=OFF"
+          )
+          foreach ($setting in $required) {
+            if (-not $cache.Contains($setting)) {
+              throw "Missing expected CPU build setting: $setting"
+            }
+          }
+
+      - name: Build llama-server
+        run: cmake --build build/llama --config Release --target llama-server --parallel 4
+
+      - name: Verify executable and runtime files
+        shell: pwsh
+        run: |
+          $server = "build/llama/bin/Release/llama-server.exe"
+          if (-not (Test-Path $server)) {
+            throw "llama-server.exe was not produced"
+          }
+          & $server --help | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "AVX CPU llama-server failed its startup check"
+          }
+          New-Item -ItemType Directory -Force build/llama-avx-runtime | Out-Null
+          Copy-Item "build/llama/bin/Release/*" build/llama-avx-runtime/ -Recurse -Force
+          Get-ChildItem build/llama-avx-runtime
+
+      - name: Publish AVX CPU runtime smoke artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: llama-cpp-windows-avx-cpu-smoke
+          path: build/llama-avx-runtime/
+          if-no-files-found: error
+          retention-days: 14
