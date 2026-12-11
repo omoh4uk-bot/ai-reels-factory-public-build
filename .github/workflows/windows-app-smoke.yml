@@ -64,7 +64,7 @@ jobs:
           python -m nuitka
           --standalone
           --enable-plugin=pyside6
-          --include-qt-plugins=multimedia
+          --include-qt-plugins=sensible,multimedia
           --include-package=faster_whisper
           --include-package=ctranslate2
           --windows-console-mode=disable
@@ -77,6 +77,8 @@ jobs:
         run: |
           $app = "build/nuitka/__main__.dist"
           if (!(Test-Path "$app/AIReelsFactory.exe")) { throw "Application executable is missing at $app." }
+          $platformPlugin = Get-ChildItem -Path $app -Recurse -Filter "qwindows.dll" | Select-Object -First 1
+          if (!$platformPlugin) { throw "Qt Windows platform plugin qwindows.dll is missing." }
           $mediaPlugin = Get-ChildItem -Path $app -Recurse -Filter "windowsmediaplugin.dll" | Select-Object -First 1
           if (!$mediaPlugin) { throw "Qt Windows Media Foundation playback plugin is missing." }
           New-Item -ItemType Directory -Force -Path "$app/ffmpeg/bin" | Out-Null
