@@ -2,22 +2,10 @@ name: Windows standalone application smoke build
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/windows-app-smoke.yml"
-      - "pyproject.toml"
-      - "src/**"
-      - "tests/**"
-      - "tools/prepare_ffmpeg.py"
-      - "tools/prepare_whisper_models.py"
-      - "tools/prepare_qwen_model.py"
-      - "installer/**"
-      - ".github/workflows/windows-llama-cpu.yml"
 
 concurrency:
   group: windows-smoke-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-standalone:
