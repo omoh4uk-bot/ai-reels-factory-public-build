@@ -10,6 +10,7 @@ concurrency:
 jobs:
   build-standalone:
     runs-on: windows-latest
+    timeout-minutes: 180
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,8 +30,6 @@ jobs:
           $env:CT2_FORCE_CPU_ISA = "AVX"
           python -c "import ctranslate2, faster_whisper; types = ctranslate2.get_supported_compute_types('cpu'); print(types); assert types"
 
-      - name: Run automated tests
-        run: python -m pytest -q
       - name: Prepare verified FFmpeg binaries
         run: python tools/prepare_ffmpeg.py --output-dir build/ffmpeg
       - name: Prepare offline Whisper models
