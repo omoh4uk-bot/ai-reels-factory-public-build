@@ -1,0 +1,153 @@
+name: Windows standalone application smoke build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-app-smoke.yml"
+      - "pyproject.toml"
+      - "src/**"
+      - "tests/**"
+      - "tools/prepare_ffmpeg.py"
+      - "tools/prepare_whisper_models.py"
+      - "tools/prepare_qwen_model.py"
+      - "installer/**"
+      - ".github/workflows/windows-llama-cpu.yml"
+
+concurrency:
+  group: windows-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-standalone:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+      - name: Install application and build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,speech]"
+          python -m pip install "Nuitka>=2.5,<3" huggingface_hub
+      - name: Verify Whisper runtime with AVX CPU backend
+        shell: pwsh
+        run: |
+          $env:CT2_FORCE_CPU_ISA = "AVX"
+          python -c "import ctranslate2, faster_whisper; types = ctranslate2.get_supported_compute_types('cpu'); print(types); assert types"
+
+      - name: Run automated tests
+        run: python -m pytest -q
+      - name: Prepare verified FFmpeg binaries
+        run: python tools/prepare_ffmpeg.py --output-dir build/ffmpeg
+      - name: Prepare offline Whisper models
+        run: python tools/prepare_whisper_models.py --models tiny base small --output build/resources
+      - name: Checkout pinned llama.cpp source
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: b13171
+          path: llama.cpp
+      - name: Configure AVX-only CPU llama.cpp
+        shell: pwsh
+        run: |
+          cmake -S llama.cpp -B build/llama -A x64 -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=OFF -DGGML_AVX_VNNI=OFF -DGGML_BMI2=OFF -DGGML_AVX512=OFF -DGGML_OPENMP=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_APP=OFF
+          $cache = Get-Content build/llama/CMakeCache.txt -Raw
+          foreach ($setting in @("GGML_NATIVE:BOOL=OFF", "GGML_AVX:BOOL=ON", "GGML_AVX2:BOOL=OFF", "GGML_BMI2:BOOL=OFF", "GGML_AVX512:BOOL=OFF")) {
+            if (-not $cache.Contains($setting)) { throw "Missing AVX-only CPU setting: $setting" }
+          }
+      - name: Build AVX-only llama-server
+        run: cmake --build build/llama --config Release --target llama-server --parallel 4
+      - name: Verify llama-server CPU runtime
+        shell: pwsh
+        run: |
+          $server = "build/llama/bin/Release/llama-server.exe"
+          if (!(Test-Path $server)) { throw "llama-server.exe was not produced" }
+          & $server --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "AVX CPU llama-server failed its startup check" }
+      - name: Prepare verified offline Qwen model
+        run: python tools/prepare_qwen_model.py --output build/resources
+      - name: Build standalone Windows application
+        run: >
+          python -m nuitka
+          --standalone
+          --enable-plugin=pyside6
+          --include-qt-plugins=multimedia
+          --include-package=faster_whisper
+          --include-package=ctranslate2
+          --windows-console-mode=disable
+          --output-dir=build/nuitka
+          --output-filename=AIReelsFactory.exe
+          --assume-yes-for-downloads
+          src/ai_reels_factory/__main__.py
+      - name: Verify standalone layout
+        shell: pwsh
+        run: |
+          $app = "build/nuitka/__main__.dist"
+          if (!(Test-Path "$app/AIReelsFactory.exe")) { throw "Application executable is missing at $app." }
+          $mediaPlugin = Get-ChildItem -Path $app -Recurse -Filter "windowsmediaplugin.dll" | Select-Object -First 1
+          if (!$mediaPlugin) { throw "Qt Windows Media Foundation playback plugin is missing." }
+          New-Item -ItemType Directory -Force -Path "$app/ffmpeg/bin" | Out-Null
+          Copy-Item "build/ffmpeg/bin/ffmpeg.exe" "$app/ffmpeg/bin/ffmpeg.exe" -Force
+          Copy-Item "build/ffmpeg/bin/ffprobe.exe" "$app/ffmpeg/bin/ffprobe.exe" -Force
+          Copy-Item "build/resources/models" "$app/models" -Recurse -Force
+          New-Item -ItemType Directory -Force -Path "$app/llama" | Out-Null
+          Copy-Item "build/llama/bin/Release/*" "$app/llama/" -Recurse -Force
+          Copy-Item "llama.cpp/LICENSE" "$app/llama/LICENSE" -Force
+          foreach ($model in @("whisper-tiny", "whisper-base", "whisper-small")) {
+            if (!(Test-Path "$app/models/$model/model.bin")) { throw "Whisper model $model was not bundled." }
+          }
+          if (!(Test-Path "$app/models/qwen2.5-1.5b-instruct/qwen2.5-1.5b-instruct-q4_k_m.gguf")) { throw "Offline Qwen GGUF model was not bundled." }
+          if (!(Test-Path "$app/llama/llama-server.exe")) { throw "AVX CPU llama-server was not bundled." }
+          if (!(Test-Path "$app/ffmpeg/bin/ffmpeg.exe")) { throw "Bundled FFmpeg is missing." }
+          if (!(Test-Path "$app/ffmpeg/bin/ffprobe.exe")) { throw "Bundled FFprobe is missing." }
+          & "$app/ffmpeg/bin/ffmpeg.exe" -version
+          & "$app/ffmpeg/bin/ffprobe.exe" -version
+      - name: Launch standalone application smoke test
+        shell: pwsh
+        run: |
+          $app = Resolve-Path "build/nuitka/__main__.dist/AIReelsFactory.exe"
+          $process = Start-Process -FilePath $app.Path -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $process.Refresh()
+            if ($process.HasExited) { throw "Standalone GUI exited during startup with code $($process.ExitCode)." }
+          }
+          finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+      - name: Install Inno Setup build tool
+        run: choco install innosetup -y --no-progress
+      - name: Build Russian per-user Windows installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          $repoRoot = (Get-Location).Path
+          $appDist = Join-Path $repoRoot "build\nuitka\__main__.dist"
+          $outputDir = Join-Path $repoRoot "build\installer"
+          New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
+          & $iscc "/DAppDist=$appDist" "/DOutputDir=$outputDir" "installer\AIReelsFactory.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+          $installer = Get-ChildItem "build/installer" -Filter "AI-Reels-Factory-Setup-*.exe" | Select-Object -First 1
+          if (!$installer) { throw "Windows installer output was not created." }
+          Write-Host "Created installer: $($installer.FullName) ($($installer.Length) bytes)"
+      - name: Publish standalone smoke build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-reels-factory-windows-standalone-smoke
+          path: build/nuitka/__main__.dist/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish Windows installer smoke artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-reels-factory-windows-installer-smoke
+          path: build/installer/AI-Reels-Factory-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 14
