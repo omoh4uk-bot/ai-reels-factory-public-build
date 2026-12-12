@@ -4,6 +4,7 @@ import json, shutil, sys, threading, time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal, QUrl, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
@@ -64,12 +65,18 @@ class MainWindow(QMainWindow):
         self.table.currentCellChanged.connect(self._preview_candidate)
         self.video=QVideoWidget(); self.video.setMinimumSize(300,480)
         self.player=QMediaPlayer(self); self.audio=QAudioOutput(self); self.player.setAudioOutput(self.audio); self.player.setVideoOutput(self.video)
-        self.player.positionChanged.connect(self._position_changed); self.player.durationChanged.connect(lambda d:self.timeline.setRange(0,max(0,d)))
+        self.timeline_zoom=1
+        self.player.positionChanged.connect(self._position_changed); self.player.durationChanged.connect(self._duration_changed)
         self.timeline=QSlider(Qt.Orientation.Horizontal); self.timeline.setRange(0,0); self.timeline.sliderMoved.connect(self.player.setPosition)
         self.time_label=QLabel("00:00 / 00:00")
         self.play_button=QPushButton("▶ Воспроизвести"); self.play_button.clicked.connect(self._toggle_play)
         self.back_button=QPushButton("− 1 кадр"); self.back_button.clicked.connect(lambda:self._step_frame(-1))
         self.forward_button=QPushButton("+ 1 кадр"); self.forward_button.clicked.connect(lambda:self._step_frame(1))
+        self.zoom_out_button=QPushButton("−"); self.zoom_out_button.clicked.connect(lambda:self._set_timeline_zoom(self.timeline_zoom-1))
+        self.zoom_in_button=QPushButton("+"); self.zoom_in_button.clicked.connect(lambda:self._set_timeline_zoom(self.timeline_zoom+1))
+        QShortcut(QKeySequence(Qt.Key.Key_Space),self,activated=self._toggle_play)
+        QShortcut(QKeySequence(Qt.Key.Key_Left),self,activated=lambda:self._step_frame(-1))
+        QShortcut(QKeySequence(Qt.Key.Key_Right),self,activated=lambda:self._step_frame(1))
         self.create_button=QPushButton("Создать проект"); self.create_button.clicked.connect(self._create_project)
         self.import_button=QPushButton("Добавить видео"); self.import_button.clicked.connect(self._import_video)
         self.rename_button=QPushButton("Переименовать"); self.rename_button.clicked.connect(self._rename_project)
@@ -132,7 +139,7 @@ class MainWindow(QMainWindow):
         row=QHBoxLayout(); row.addWidget(self.analyze_button); row.addWidget(self.stop_button); row.addWidget(self.cut_button); center.addLayout(row)
         center.addWidget(self.progress); center.addWidget(self.status)
         preview=QVBoxLayout(); preview.addWidget(QLabel("ПРЕДПРОСМОТР")); preview.addWidget(self.video,1)
-        row=QHBoxLayout(); row.addWidget(self.back_button); row.addWidget(self.play_button); row.addWidget(self.forward_button); preview.addLayout(row)
+        row=QHBoxLayout(); row.addWidget(self.back_button); row.addWidget(self.play_button); row.addWidget(self.forward_button); row.addWidget(self.zoom_out_button); row.addWidget(self.zoom_in_button); preview.addLayout(row)
         preview.addWidget(self.timeline); preview.addWidget(self.time_label)
         main=QHBoxLayout(); main.addLayout(left,1); main.addLayout(center,3); main.addLayout(preview,2)
         container=QWidget(); container.setLayout(main); self.setCentralWidget(container)
@@ -357,8 +364,26 @@ class MainWindow(QMainWindow):
         for c in self.current_project.candidates:c.selected=value
         self.store.save(self.current_project); self._load_candidates()
 
+    def _duration_changed(self,duration):
+        self._update_timeline_window(self.player.position(),force=True)
+
+    def _set_timeline_zoom(self,value):
+        self.timeline_zoom=max(1,min(8,value))
+        self._update_timeline_window(self.player.position(),force=True)
+
+    def _update_timeline_window(self,position,force=False):
+        duration=max(1,self.player.duration())
+        if self.timeline.isSliderDown():return
+        if force or position<self.timeline.minimum() or position>self.timeline.maximum():
+            span=duration if self.timeline_zoom==1 else max(15000,duration//self.timeline_zoom)
+            start=0 if self.timeline_zoom==1 else max(0,position-span//2)
+            end=min(duration,start+span)
+            start=max(0,end-span)
+            self.timeline.setRange(int(start),max(int(start)+1,int(end)))
+        self.timeline.setValue(max(self.timeline.minimum(),min(self.timeline.maximum(),position)))
+
     def _position_changed(self,pos):
-        if not self.timeline.isSliderDown():self.timeline.setValue(pos)
+        self._update_timeline_window(pos)
         self.time_label.setText(f"{self._fmt(pos)} / {self._fmt(self.player.duration())}")
     @staticmethod
     def _fmt(ms):return f"{ms//60000:02d}:{(ms//1000)%60:02d}"
