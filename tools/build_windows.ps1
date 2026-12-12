@@ -21,6 +21,10 @@ foreach ($File in @((Join-Path $Models 'whisper/tiny/model.bin'),$Whisper,(Join-
 if (Test-Path 'build') { Remove-Item 'build' -Recurse -Force }
 if (Test-Path 'dist/AI Clip Factory') { Remove-Item 'dist/AI Clip Factory' -Recurse -Force }
 pyinstaller --noconfirm --clean --windowed --onedir --name 'AI Clip Factory' --collect-all PySide6 --collect-all shiboken6 --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all llama_cpp --add-data 'resources;resources' src/ai_clip_factory/__main__.py
+$LicenseDir = Join-Path $Root 'dist/AI Clip Factory/licenses'
+New-Item -ItemType Directory -Force $LicenseDir | Out-Null
+Copy-Item (Join-Path $Root 'docs/THIRD_PARTY_NOTICES.md') $LicenseDir
+pip-licenses --format=plain-vertical --output-file (Join-Path $LicenseDir 'PYTHON-LICENSES.txt')
 $Iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
 if (!$Iscc) { throw 'PyInstaller build complete. Install Inno Setup 6 and run ISCC.exe installer.iss.' }
 & $Iscc.Source (Join-Path $Root 'installer.iss')
