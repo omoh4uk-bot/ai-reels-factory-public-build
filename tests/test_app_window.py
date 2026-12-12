@@ -22,6 +22,7 @@ def test_main_window_constructs_without_manual_setup(tmp_path, monkeypatch):
 
 def test_analysis_progress_shows_percentage_and_eta(tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "DEFAULT_ROOT", tmp_path)
+    (tmp_path / "app_settings.json").write_text(json.dumps({"first_run_completed": True}), encoding="utf-8")
     application = QApplication.instance() or QApplication([])
     window = app_module.MainWindow()
     window._task_kind = "analysis"
