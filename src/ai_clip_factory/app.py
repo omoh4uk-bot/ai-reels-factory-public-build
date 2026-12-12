@@ -20,7 +20,7 @@ from ai_clip_factory.semantic import QwenSemanticEngine, AnalysisSettings, Seman
 from ai_clip_factory.render import export_clip, RenderError
 from ai_clip_factory.domain import ClipCandidate
 
-DEFAULT_ROOT = Path(r"D:\\AI Clip Factory Projects")
+DEFAULT_ROOT = Path(r"D:\AI Clip Factory Projects")
 MIN_FREE_GB = 10
 
 class NewProjectDialog(QDialog):
