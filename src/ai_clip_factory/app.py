@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json, os, re, shutil, sys, threading, time
 from pathlib import Path
+from uuid import uuid4
 
 from PySide6.QtCore import Qt, QThread, Signal, QUrl, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -735,13 +736,31 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 return
-            target.mkdir(parents=True, exist_ok=False)
-            if source and source.is_file():
-                (target / "Source").mkdir()
-                shutil.copy2(source, target / "Source" / source.name)
-            if clips.exists():
-                shutil.copytree(clips, target / "Clips", dirs_exist_ok=True)
-            shutil.rmtree(project.folder)
+            staging = target.with_name(f".{target.name}.{uuid4().hex}.partial")
+            try:
+                staging.mkdir(parents=True, exist_ok=False)
+                if source and source.is_file():
+                    (staging / "Source").mkdir()
+                    shutil.copy2(source, staging / "Source" / source.name)
+                if clips.exists():
+                    shutil.copytree(clips, staging / "Clips", dirs_exist_ok=True)
+                staging.replace(target)
+            except OSError as exc:
+                shutil.rmtree(staging, ignore_errors=True)
+                QMessageBox.warning(
+                    self, "Не удалось сохранить видео",
+                    f"Проект не удалён. Исходные файлы остались на месте.\\n{exc}"
+                )
+                return
+            try:
+                shutil.rmtree(project.folder)
+            except OSError as exc:
+                QMessageBox.warning(
+                    self, "Видео сохранены, проект остался",
+                    f"Копия видео создана в папке:\\n{target}\\n"
+                    f"Исходный проект не удалось удалить; его можно удалить позже.\\n{exc}"
+                )
+                return
         elif choice == erase:
             answer = QMessageBox.warning(self, "Необратимое удаление",
                 f"Будут безвозвратно удалены исходник, все фрагменты и данные проекта:\n{project.folder}\n\nЭто действие нельзя отменить. Удалить всё?",
