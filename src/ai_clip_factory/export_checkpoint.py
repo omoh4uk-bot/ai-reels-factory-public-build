@@ -12,7 +12,7 @@ def export_fingerprint(source: Path, quality: str, candidates: list[dict]) -> st
     source = Path(source)
     stat = source.stat()
     payload = {
-        "version": 1,
+        "version": 2,
         "source": [str(source.resolve()), stat.st_size, stat.st_mtime_ns],
         "quality": quality,
         "candidates": candidates,
@@ -45,9 +45,10 @@ def load_or_create_checkpoint(
             )
         )
         if (
-            data.get("version") == 1
+            data.get("version") == 2
             and data.get("fingerprint") == fingerprint
             and data.get("candidate_ids") == expected_ids
+            and data.get("candidate_specs") == {x["id"]: {"start": x["start"], "end": x["end"]} for x in candidates}
             and valid_items
         ):
             return data
