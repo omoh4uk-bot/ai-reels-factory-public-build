@@ -14,20 +14,39 @@ Remove-Item Env:CMAKE_ARGS
 $Ffmpeg = Join-Path $Root 'resources/ffmpeg/bin/ffmpeg.exe'
 $Ffprobe = Join-Path $Root 'resources/ffmpeg/bin/ffprobe.exe'
 $License = Join-Path $Root 'resources/ffmpeg/LICENSE.txt'
-if (!(Test-Path $Ffmpeg) -or !(Test-Path $Ffprobe)) {
-    Write-Host 'Preparing FFmpeg runtime binaries for this build machine.'
+$FfmpegDlls = Join-Path $Root 'resources/ffmpeg/bin'
+$HasFfmpegDll = (Get-ChildItem -Path $FfmpegDlls -Filter '*.dll' -File -ErrorAction SilentlyContinue | Select-Object -First 1) -ne $null
+if (!(Test-Path $Ffmpeg) -or !(Test-Path $Ffprobe) -or !$HasFfmpegDll -or !(Test-Path $License)) {
+    Write-Host 'Preparing complete FFmpeg runtime binaries and license for this build machine.'
     python tools/prepare_ffmpeg.py --destination (Join-Path $Root 'resources/ffmpeg/bin')
     if ($LASTEXITCODE -ne 0) { throw 'Could not prepare FFmpeg binaries.' }
 }
 if (!(Test-Path $Ffmpeg) -or !(Test-Path $Ffprobe)) { throw 'FFmpeg and FFprobe binaries were not prepared.' }
-if (!(Test-Path $License)) { throw 'FFmpeg license file missing. Review and add the exact build license at resources/ffmpeg/LICENSE.txt before packaging.' }
+$HasFfmpegDll = (Get-ChildItem -Path $FfmpegDlls -Filter '*.dll' -File -ErrorAction SilentlyContinue | Select-Object -First 1) -ne $null
+if (!$HasFfmpegDll) { throw 'FFmpeg DLL dependencies are missing.' }
+if (!(Test-Path $License)) { throw 'FFmpeg license file missing. Review the exact build license before packaging.' }
 $Models = Join-Path $Root 'resources/models'
 $WhisperTiny = Join-Path $Models 'whisper/tiny/model.bin'
 $Whisper = Join-Path $Models 'whisper/base/model.bin'
 $WhisperSmall = Join-Path $Models 'whisper/small/model.bin'
 $Qwen15 = Join-Path $Models 'qwen/qwen2.5-1.5b-instruct.gguf'
 $Qwen3 = Join-Path $Models 'qwen/qwen2.5-3b-instruct.gguf'
-if (!(Test-Path $WhisperTiny) -or !(Test-Path $Whisper) -or !(Test-Path $WhisperSmall) -or !(Test-Path $Qwen15) -or !(Test-Path $Qwen3)) { python tools/prepare_models.py --destination $Models; if ($LASTEXITCODE -ne 0) { throw 'Could not prepare offline AI models.' } }
+$WhisperAssetsMissing = @(
+    (Join-Path $Models 'whisper/tiny/config.json'),
+    (Join-Path $Models 'whisper/base/config.json'),
+    (Join-Path $Models 'whisper/small/config.json'),
+    (Join-Path $Models 'whisper/tiny/LICENSE*'),
+    (Join-Path $Models 'whisper/base/LICENSE*'),
+    (Join-Path $Models 'whisper/small/LICENSE*'),
+    (Join-Path $Models 'whisper/tiny/NOTICE*'),
+    (Join-Path $Models 'whisper/base/NOTICE*'),
+    (Join-Path $Models 'whisper/small/NOTICE*')
+) | Where-Object { !(Test-Path $_) }
+$QwenLicensesMissing = !(Test-Path (Join-Path $Models 'qwen/qwen2.5-1.5b-instruct.gguf.LICENSE')) -or !(Test-Path (Join-Path $Models 'qwen/qwen2.5-3b-instruct.gguf.LICENSE'))
+if (!(Test-Path $WhisperTiny) -or !(Test-Path $Whisper) -or !(Test-Path $WhisperSmall) -or !(Test-Path $Qwen15) -or !(Test-Path $Qwen3) -or $WhisperAssetsMissing.Count -gt 0 -or $QwenLicensesMissing) {
+    python tools/prepare_models.py --destination $Models
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare offline AI models.' }
+}
 foreach ($File in @($WhisperTiny,$Whisper,$WhisperSmall,$Qwen15,$Qwen3)) { if (!(Test-Path $File)) { throw "Missing model asset: $File" } }
 python tools/verify_release_assets.py --resources (Join-Path $Root 'resources')
 if ($LASTEXITCODE -ne 0) { throw 'Offline release asset/license verification failed. Packaging stopped.' }
