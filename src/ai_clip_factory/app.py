@@ -110,6 +110,39 @@ class ModelManagerDialog(QDialog):
         self.accept()
 
 
+class FirstRunDialog(QDialog):
+    def __init__(self, project_root: Path, whisper_root: Path, qwen_path: Path | None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Первый запуск AI Clip Factory")
+        self.setMinimumWidth(560)
+        layout=QVBoxLayout(self)
+        layout.addWidget(QLabel("Проверка компонентов и папок. Отсутствующие модели можно добавить позже."))
+        checks=QFormLayout()
+        def add_check(label,ok,detail):
+            state="Готово" if ok else "Не найдено"
+            checks.addRow(label,QLabel(f"{state} — {detail}"))
+        try:
+            free=shutil.disk_usage(project_root).free
+            disk_ok=free>=MIN_FREE_GB*1024**3
+            disk_detail=f"{free/1024**3:.1f} ГБ свободно"
+        except OSError:
+            disk_ok=False; disk_detail="не удалось проверить диск"
+        add_check("Папка проектов",project_root.exists() and os.access(project_root,os.W_OK),str(project_root))
+        add_check("Свободное место",disk_ok,disk_detail)
+        ffmpeg=Path(resource_path("ffmpeg/bin/ffmpeg.exe")).is_file() or bool(shutil.which("ffmpeg"))
+        ffprobe=Path(resource_path("ffmpeg/bin/ffprobe.exe")).is_file() or bool(shutil.which("ffprobe"))
+        add_check("FFmpeg",ffmpeg,"встроенный или доступный в PATH")
+        add_check("FFprobe",ffprobe,"встроенный или доступный в PATH")
+        add_check("Whisper Base",(whisper_root/"base"/"model.bin").is_file(),str(whisper_root/"base"))
+        add_check("Qwen",bool(qwen_path and qwen_path.is_file()),str(qwen_path) if qwen_path else "модель не выбрана")
+        layout.addLayout(checks)
+        note=QLabel("Приложение работает локально. Если модель или FFmpeg отсутствуют, анализ и экспорт будут недоступны до их установки.")
+        note.setWordWrap(True); layout.addWidget(note)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Продолжить")
+        buttons.accepted.connect(self.accept); layout.addWidget(buttons)
+
+
 class TaskWorker(QThread):
     progress=Signal(str); completed=Signal(object); failed=Signal(str)
     def __init__(self, task, parent=None):
@@ -193,6 +226,10 @@ class MainWindow(QMainWindow):
         self.instruction.textChanged.connect(self._schedule_settings_save)
         self._build_layout(); self._refresh_projects(); self._set_enabled(False)
         self._check_disk_space()
+        if not self.app_settings.get("first_run_completed",False):
+            FirstRunDialog(self.root,self.whisper_root,self.qwen_path,self).exec()
+            self.first_run_completed=True
+            self._save_app_settings()
 
     def _choose_root(self):
         default=DEFAULT_ROOT
@@ -227,7 +264,8 @@ class MainWindow(QMainWindow):
         self.root.mkdir(parents=True,exist_ok=True)
         self.model_settings_path.write_text(json.dumps({"qwen_path":str(self.qwen_path) if self.qwen_path else "",
             "whisper_root":str(self.whisper_root),
-            "sound_notifications":self.sound_notifications.isChecked()},ensure_ascii=False,indent=2),encoding="utf-8")
+            "sound_notifications":self.sound_notifications.isChecked(),
+            "first_run_completed":bool(getattr(self,"first_run_completed",self.app_settings.get("first_run_completed",False)))},ensure_ascii=False,indent=2),encoding="utf-8")
 
     def _build_layout(self):
         left=QVBoxLayout(); left.addWidget(QLabel("ПРОЕКТЫ")); left.addWidget(self.project_list,1)
