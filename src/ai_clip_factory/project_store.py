@@ -72,3 +72,22 @@ class ProjectStore:
         if not cleaned:
             raise ValueError("Введите название проекта.")
         return cleaned[:80]
+
+    def save_videos(self, project: Project, target: Path) -> Path:
+        """Copy source and completed clips transactionally before project removal."""
+        target = Path(target)
+        staging = target.with_name(f".{target.name}.{uuid4().hex}.partial")
+        source = Path(project.source_video) if project.source_video else None
+        clips = project.folder / "Clips"
+        try:
+            staging.mkdir(parents=True, exist_ok=False)
+            if source and source.is_file():
+                (staging / "Source").mkdir()
+                shutil.copy2(source, staging / "Source" / source.name)
+            if clips.exists():
+                shutil.copytree(clips, staging / "Clips", dirs_exist_ok=True)
+            staging.replace(target)
+            return target
+        except Exception:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
