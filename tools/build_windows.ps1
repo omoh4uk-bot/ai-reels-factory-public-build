@@ -34,14 +34,13 @@ $Qwen3 = Join-Path $Models 'qwen/qwen2.5-3b-instruct.gguf'
 $WhisperAssetsMissing = @(
     (Join-Path $Models 'whisper/tiny/config.json'),
     (Join-Path $Models 'whisper/base/config.json'),
-    (Join-Path $Models 'whisper/small/config.json'),
-    (Join-Path $Models 'whisper/tiny/LICENSE*'),
-    (Join-Path $Models 'whisper/base/LICENSE*'),
-    (Join-Path $Models 'whisper/small/LICENSE*'),
-    (Join-Path $Models 'whisper/tiny/NOTICE*'),
-    (Join-Path $Models 'whisper/base/NOTICE*'),
-    (Join-Path $Models 'whisper/small/NOTICE*')
+    (Join-Path $Models 'whisper/small/config.json')
 ) | Where-Object { !(Test-Path $_) }
+foreach ($Size in @('tiny','base','small')) {
+    $NoticeFiles = Get-ChildItem -Path (Join-Path $Models "whisper/$Size") -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)' }
+    if (!$NoticeFiles) { $WhisperAssetsMissing += "whisper/$Size license/notice" }
+}
 $QwenLicensesMissing = !(Test-Path (Join-Path $Models 'qwen/qwen2.5-1.5b-instruct.gguf.LICENSE')) -or !(Test-Path (Join-Path $Models 'qwen/qwen2.5-3b-instruct.gguf.LICENSE'))
 if (!(Test-Path $WhisperTiny) -or !(Test-Path $Whisper) -or !(Test-Path $WhisperSmall) -or !(Test-Path $Qwen15) -or !(Test-Path $Qwen3) -or $WhisperAssetsMissing.Count -gt 0 -or $QwenLicensesMissing) {
     python tools/prepare_models.py --destination $Models
