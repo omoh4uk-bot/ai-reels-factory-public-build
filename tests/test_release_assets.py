@@ -23,7 +23,7 @@ def _make_bundle(root: Path) -> None:
         folder.mkdir(parents=True)
         (folder / "config.json").write_text("{}", encoding="utf-8")
         (folder / "model.bin").write_bytes(b"model")
-        (folder / "LICENSE").write_text("model license", encoding="utf-8")
+        (folder / "README.md").write_text("---\nlicense: mit\n---\nModel card", encoding="utf-8")
 
     qwen = root / "models" / "qwen"
     qwen.mkdir(parents=True)
@@ -52,9 +52,9 @@ def test_release_asset_preflight_accepts_complete_bundle(tmp_path):
     verify(tmp_path)
 
 
-def test_release_asset_preflight_rejects_missing_model_license(tmp_path):
+def test_release_asset_preflight_rejects_missing_whisper_model_card_license(tmp_path):
     _make_bundle(tmp_path)
-    (tmp_path / "models" / "whisper" / "base" / "LICENSE").unlink()
+    (tmp_path / "models" / "whisper" / "base" / "README.md").write_text("Model card without license metadata", encoding="utf-8")
 
     with pytest.raises(RuntimeError, match="Whisper base"):
         verify(tmp_path)
