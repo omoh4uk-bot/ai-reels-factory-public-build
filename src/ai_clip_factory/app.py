@@ -2,7 +2,6 @@
 from __future__ import annotations
 import json, os, re, shutil, sys, threading, time
 from pathlib import Path
-from uuid import uuid4
 
 from PySide6.QtCore import Qt, QThread, Signal, QUrl, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -736,17 +735,9 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 return
-            staging = target.with_name(f".{target.name}.{uuid4().hex}.partial")
             try:
-                staging.mkdir(parents=True, exist_ok=False)
-                if source and source.is_file():
-                    (staging / "Source").mkdir()
-                    shutil.copy2(source, staging / "Source" / source.name)
-                if clips.exists():
-                    shutil.copytree(clips, staging / "Clips", dirs_exist_ok=True)
-                staging.replace(target)
+                self.store.save_videos(project, target)
             except OSError as exc:
-                shutil.rmtree(staging, ignore_errors=True)
                 QMessageBox.warning(
                     self, "Не удалось сохранить видео",
                     f"Проект не удалён. Исходные файлы остались на месте.\\n{exc}"
