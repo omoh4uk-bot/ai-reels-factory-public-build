@@ -79,6 +79,15 @@ def export_clip(
             raise RenderError(f"FFmpeg завершился с кодом ошибки {process.returncode}. Проверьте исходный файл и доступное место.")
         if not temporary.exists() or temporary.stat().st_size == 0:
             raise RenderError("FFmpeg не создал выходной файл.")
+        try:
+            output_info = probe_video(temporary)
+        except Exception as exc:
+            raise RenderError(f"FFmpeg создал некорректный MP4: {exc}") from exc
+        expected_duration = end - start
+        if output_info.video_codec != "h264" or output_info.duration <= 0:
+            raise RenderError("Проверка выходного MP4 не пройдена: отсутствует корректная дорожка H.264.")
+        if abs(output_info.duration - expected_duration) > max(2.0, expected_duration * 0.05):
+            raise RenderError("Длительность выходного MP4 не совпадает с заданным фрагментом.")
         temporary.replace(destination)
         return Path(destination)
     except Exception:
