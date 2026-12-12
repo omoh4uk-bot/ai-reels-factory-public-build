@@ -14,6 +14,7 @@ OutputDir=dist-installer
 OutputBaseFilename=AI-Clip-Factory-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
+DiskSpanning=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
