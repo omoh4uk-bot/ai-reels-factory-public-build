@@ -12,7 +12,8 @@
 - Embedded video preview, play/pause, seeking, timeline zoom, frame stepping and Space/arrow shortcuts.
 - Separate selected-clip export to MP4 H.264/AAC, quality presets, audio sample-rate/channel preservation, temporary output and cancellation.
 - Existing export files are not overwritten; output names and in-progress temporary files are unique.
-- Project manifests, app settings and transcript checkpoints use flushed atomic replacement to reduce corruption after interruption.
+- Export plans and per-clip completion states are atomically checkpointed; interrupted exports resume without re-rendering completed clips.
+- Project manifests, app settings, transcript checkpoints, Qwen chunk checkpoints and export checkpoints use flushed atomic replacement to reduce corruption after interruption.
 - Disk-space warnings, project folder / clips folder opening, safe project deletion choices.
 - Event log file for analysis and export operations.
 - Analysis/export progress percentage with a rough ETA, plus optional sound notifications.
@@ -25,7 +26,7 @@
 ## In progress / not yet complete
 - Execute the Windows packaging scripts with actual model assets and FFmpeg binaries; verify the complete installer on a clean offline Windows machine.
 - Final runtime dependency packaging and a clean-machine offline installation check.
-- Safe restart/resume from the last completed analysis/export checkpoint.
+- Validate analysis/export resume behavior with long real-world media and injected process failures.
 - Full event-log viewer and detailed operation status.
 - Installer build and release pipeline.
 - Automated media fixtures for H.264/HEVC, output FPS and audio acceptance.
