@@ -43,6 +43,23 @@ def transcript_chunks(
         yield chunk
 
 
+def align_candidate_to_segments(
+    proposed_start: float, proposed_end: float, chunk: list[TranscriptSegment]
+) -> tuple[float, float] | None:
+    """Validate global model timestamps and expand them to complete transcript segments."""
+    if not chunk or proposed_start < 0 or proposed_end <= proposed_start:
+        return None
+    if proposed_start < chunk[0].start - 2.0 or proposed_end > chunk[-1].end + 2.0:
+        return None
+    if proposed_start > chunk[-1].end or proposed_end < chunk[0].start:
+        return None
+    first = next((segment for segment in chunk if segment.end >= proposed_start), None)
+    last = next((segment for segment in reversed(chunk) if segment.start <= proposed_end), None)
+    if first is None or last is None or last.end <= first.start:
+        return None
+    return max(0.0, first.start - 1.0), last.end + 1.0
+
+
 class QwenSemanticEngine:
     MODEL_FILES = {
         "qwen2.5-1.5b-instruct": "qwen2.5-1.5b-instruct.gguf",
@@ -141,15 +158,10 @@ start/end — глобальные секунды исходного видео,
                         start, end = float(item["start"]), float(item["end"])
                     except (KeyError, TypeError, ValueError):
                         continue
-                    if start < 0 or end <= start:
+                    aligned = align_candidate_to_segments(start, end, chunk)
+                    if aligned is None:
                         continue
-                    # Snap model-proposed times to complete recognized utterances.
-                    first = next((s for s in chunk if s.end >= start), None)
-                    last = next((s for s in reversed(chunk) if s.start <= end), None)
-                    if first is None or last is None or last.end <= first.start:
-                        continue
-                    start = max(0.0, first.start - 1.0)
-                    end = last.end + 1.0
+                    start, end = aligned
                     key = (round(start), round(end))
                     if key in seen:
                         continue
