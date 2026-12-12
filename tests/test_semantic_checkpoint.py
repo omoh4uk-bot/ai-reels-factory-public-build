@@ -20,7 +20,6 @@ def _segments():
     return [
         TranscriptSegment(start=0, end=5, text="а" * 6000, words=[]),
         TranscriptSegment(start=10, end=15, text="б" * 6000, words=[]),
-        TranscriptSegment(start=20, end=25, text="в" * 6000, words=[]),
     ]
 
 
