@@ -449,7 +449,7 @@ class MainWindow(QMainWindow):
                 )
             if cancel.is_set(): raise RuntimeError("Операция остановлена.")
             progress("Загрузка Qwen и смысловой анализ…")
-            candidates=QwenSemanticEngine(qwen).analyze(transcript,settings,cancel,progress)
+            checkpoint_file=p.folder/"Settings"/"analysis_checkpoint.json"\n            candidates=QwenSemanticEngine(qwen).analyze(transcript,settings,cancel,progress,checkpoint_file)
             if cancel.is_set(): raise RuntimeError("Операция остановлена.")
             return {"transcript":[{"start":x.start,"end":x.end,"text":x.text,"words":x.words} for x in transcript],"candidates":candidates}
         self._run_task(task,self._analysis_done)
