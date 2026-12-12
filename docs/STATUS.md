@@ -13,7 +13,7 @@
 - Separate selected-clip export to MP4 H.264/AAC, quality presets, audio sample-rate/channel preservation, temporary output and cancellation.
 - FFprobe validation of every rendered MP4 before it is committed to the Clips folder; recovered exports are re-validated before being skipped.
 - Existing export files are not overwritten; output names and in-progress temporary files are unique.
-- Export plans and per-clip completion states are atomically checkpointed; interrupted exports resume without re-rendering completed clips.
+- Export plans and per-clip completion states are atomically checkpointed; interrupted exports resume without re-rendering completed clips. The final checkpoint is removed only after the completed project state is saved.
 - Project manifests, app settings, transcript checkpoints, Qwen chunk checkpoints and export checkpoints use flushed atomic replacement to reduce corruption after interruption.
 - The “delete project but keep videos” operation stages the copy before removing project data; copy failure leaves the original project untouched.
 - Disk-space warnings, project folder / clips folder opening, safe project deletion choices.
