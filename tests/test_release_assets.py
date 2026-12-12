@@ -31,6 +31,21 @@ def _make_bundle(root: Path) -> None:
         (qwen / f"{name}.gguf").write_bytes(b"model")
         (qwen / f"{name}.gguf.LICENSE").write_text("Apache-2.0", encoding="utf-8")
 
+    manifest = {
+        "whisper": {
+            name: {"repository": f"Systran/faster-whisper-{name}", "revision": "abc123"}
+            for name in ("tiny", "base", "small")
+        },
+        "qwen": {
+            f"{name}.gguf": {"repository": "Qwen/Qwen2.5-GGUF", "revision": "def456"}
+            for name in ("qwen2.5-1.5b-instruct", "qwen2.5-3b-instruct")
+        },
+    }
+    import json
+    (root / "models" / "MODEL_SOURCES.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+
 
 def test_release_asset_preflight_accepts_complete_bundle(tmp_path):
     _make_bundle(tmp_path)
@@ -50,4 +65,12 @@ def test_release_asset_preflight_rejects_missing_ffmpeg_dll(tmp_path):
     (tmp_path / "ffmpeg" / "bin" / "avcodec.dll").unlink()
 
     with pytest.raises(RuntimeError, match="DLL-зависимости"):
+        verify(tmp_path)
+
+
+def test_release_asset_preflight_rejects_missing_model_provenance(tmp_path):
+    _make_bundle(tmp_path)
+    (tmp_path / "models" / "MODEL_SOURCES.json").unlink()
+
+    with pytest.raises(RuntimeError, match="манифест"):
         verify(tmp_path)
