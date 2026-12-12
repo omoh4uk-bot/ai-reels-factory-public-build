@@ -7,7 +7,6 @@ from pathlib import Path
 
 from ai_clip_factory.media import probe_video
 from ai_clip_factory.runtime import bundled_executable
-from ai_clip_factory.runtime import bundled_executable
 
 
 QUALITY_CRF = {
