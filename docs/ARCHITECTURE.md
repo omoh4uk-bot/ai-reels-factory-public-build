@@ -9,3 +9,7 @@
 - `app.py`: Russian Qt desktop interface.
 
 Heavy model dependencies are optional and loaded only when the corresponding operation starts. No cloud services are used.
+
+## CPU compatibility
+
+The release build script compiles `llama-cpp-python` from source with AVX enabled and AVX2/FMA/F16C disabled. This avoids requiring newer CPU instruction sets on the target Intel Core i5-3550. The inference path explicitly disables GPU layers; the GTX 560 Ti is not required. This build profile must still be measured on the target machine.
