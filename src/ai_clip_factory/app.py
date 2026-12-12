@@ -16,7 +16,6 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 
 from ai_clip_factory.media import MediaError, probe_video, validate_source
 from ai_clip_factory.project_store import ProjectStore
-from ai_clip_factory.player import VideoPlayer
 from ai_clip_factory.speech import WhisperEngine, SpeechError
 from ai_clip_factory.semantic import QwenSemanticEngine, AnalysisSettings, SemanticError
 from ai_clip_factory.render import export_clip, RenderError
