@@ -238,9 +238,17 @@ class MainWindow(QMainWindow):
         except OSError: pass
 
     def _refresh_projects(self):
+        from datetime import datetime
         self.project_list.blockSignals(True); self.project_list.clear()
         projects=self.store.list_projects()
-        for p in projects: self.project_list.addItem(f"{p.name}  ·  {p.last_operation}")
+        for p in projects:
+            source_count=1 if p.source_video and Path(p.source_video).is_file() else 0
+            clips_dir=p.folder/"Clips"
+            clip_count=len(list(clips_dir.glob("*.mp4"))) if clips_dir.exists() else 0
+            opened=datetime.fromtimestamp(p.folder.stat().st_mtime).strftime("%d.%m.%Y %H:%M")
+            self.project_list.addItem(
+                f"{p.name}  ·  {opened}  ·  исходников: {source_count}  ·  готовых: {clip_count}  ·  {p.last_operation}"
+            )
         self.project_list.blockSignals(False)
         if projects: self.project_list.setCurrentRow(0)
         else: self.current_project=None; self._update_workspace()
