@@ -23,7 +23,7 @@ from ai_clip_factory.domain import ClipCandidate
 from ai_clip_factory.model_catalog import ModelCatalog, ModelEntry
 from ai_clip_factory.runtime import resource_path
 from ai_clip_factory.persistence import atomic_write_text
-from ai_clip_factory.export_checkpoint import export_fingerprint, load_or_create_checkpoint, mark_export_completed
+from ai_clip_factory.export_checkpoint import export_fingerprint, load_or_create_checkpoint, mark_export_completed, export_output_is_ready
 
 DEFAULT_ROOT = Path(r"D:\AI Clip Factory Projects")
 MIN_FREE_GB = 10
@@ -493,9 +493,7 @@ class MainWindow(QMainWindow):
                 if cancel.is_set(): break
                 entry=checkpoint["items"][candidate.id]
                 destination=folder/entry["filename"]
-                if destination.is_file() and destination.stat().st_size>0:
-                    if not entry.get("completed"):
-                        mark_export_completed(checkpoint_file,checkpoint,candidate.id)
+                if export_output_is_ready(checkpoint_file,checkpoint,candidate.id,folder):
                     done.append(str(destination))
                     progress(f"Пропущен готовый фрагмент {i} из {len(selected)}")
                     continue
