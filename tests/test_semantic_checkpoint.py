@@ -45,7 +45,9 @@ def test_semantic_analysis_resumes_after_last_saved_chunk(tmp_path, monkeypatch)
 
     assert second_llm.calls == 1
     assert result == []
-    assert checkpoint.is_file()\n    import json\n    assert json.loads(checkpoint.read_text(encoding="utf-8"))["completed_chunks"] == 2
+    assert checkpoint.is_file()
+    import json
+    assert json.loads(checkpoint.read_text(encoding="utf-8"))["completed_chunks"] == 2
 
 
 def test_semantic_checkpoint_is_invalidated_when_settings_change(tmp_path, monkeypatch):
@@ -66,4 +68,6 @@ def test_semantic_checkpoint_is_invalidated_when_settings_change(tmp_path, monke
     )
 
     assert second_llm.calls == 2
-    import json\n    saved = json.loads(checkpoint.read_text(encoding="utf-8"))\n    assert saved["completed_chunks"] == saved["chunk_count"]
+    import json
+    saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+    assert saved["completed_chunks"] == saved["chunk_count"]
