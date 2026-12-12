@@ -92,6 +92,9 @@ class ModelManagerDialog(QDialog):
         if entry.built_in:
             QMessageBox.information(self,"Встроенная модель","Встроенные модели защищены от удаления.")
             return
+        if self.selected_path and Path(self.selected_path).resolve()==entry.path.resolve():
+            QMessageBox.information(self,"Модель используется","Сначала выберите другую модель, затем удалите эту.")
+            return
         answer=QMessageBox.question(self,"Удалить модель",f"Удалить добавленную модель «{entry.name}»?",
             QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)
         if answer==QMessageBox.StandardButton.Yes:
