@@ -4,6 +4,7 @@ from __future__ import annotations
 import subprocess
 import threading
 from pathlib import Path
+from uuid import uuid4
 
 from ai_clip_factory.media import probe_video
 from ai_clip_factory.runtime import bundled_executable
@@ -47,8 +48,7 @@ def export_clip(
         destination = destination.with_name(f"{stem}_{index}{suffix}")
     ffmpeg = ffmpeg or bundled_executable("ffmpeg")
     info = probe_video(source)
-    temporary = destination.with_name(destination.stem + ".partial.mp4")
-    temporary.unlink(missing_ok=True)
+    temporary = destination.with_name(f".{destination.stem}.{uuid4().hex}.partial.mp4")
     command = [
         ffmpeg, "-hide_banner", "-y", "-ss", f"{start:.3f}", "-i", str(source),
         "-t", f"{end - start:.3f}", "-map", "0:v:0", "-map", "0:a?",
