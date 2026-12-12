@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 
@@ -42,6 +43,23 @@ def verify(root: Path) -> None:
             errors.append(f"Отсутствует или пустая модель Qwen: {model}")
         if not license_file.is_file() or license_file.stat().st_size == 0:
             errors.append(f"Отсутствует лицензия модели Qwen: {license_file}")
+
+    manifest_path = models / "MODEL_SOURCES.json"
+    if not manifest_path.is_file():
+        errors.append(f"Отсутствует манифест источников и ревизий моделей: {manifest_path}")
+    else:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for family, names in (
+                ("whisper", ("tiny", "base", "small")),
+                ("qwen", ("qwen2.5-1.5b-instruct.gguf", "qwen2.5-3b-instruct.gguf")),
+            ):
+                for name in names:
+                    entry = manifest.get(family, {}).get(name, {})
+                    if not entry.get("repository") or not entry.get("revision"):
+                        errors.append(f"В манифесте нет источника/ревизии: {family}/{name}")
+        except (OSError, json.JSONDecodeError, AttributeError):
+            errors.append(f"Манифест источников моделей повреждён: {manifest_path}")
 
     if errors:
         raise RuntimeError("Проверка ресурсов сборки не пройдена:\n- " + "\n- ".join(errors))
