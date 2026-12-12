@@ -30,7 +30,7 @@ def test_export_preserves_requested_stream_properties_and_uses_unique_temp_file(
     destination.write_bytes(b"previous-export")
     commands = []
 
-    monkeypatch.setattr(render, "probe_video", lambda path: VideoInfo(1080, 1920, 29.97, 120, "h264", "aac", 48000, 2))
+    monkeypatch.setattr(render, "probe_video", lambda path: VideoInfo(1080, 1920, 29.97, 15, "h264", "aac", 48000, 2))
 
     def fake_popen(command, **kwargs):
         commands.append(command)
