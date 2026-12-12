@@ -29,12 +29,13 @@ def verify(root: Path) -> None:
             path = folder / filename
             if not path.is_file() or path.stat().st_size == 0:
                 errors.append(f"Отсутствует или пустой файл модели Whisper: {path}")
-        notices = [
-            path for path in folder.iterdir()
-            if path.is_file() and path.name.upper().startswith(("LICENSE", "COPYING", "NOTICE"))
-        ] if folder.is_dir() else []
-        if not notices:
-            errors.append(f"Для Whisper {name} не найден файл лицензии/уведомления в {folder}")
+        model_card = folder / "README.md"
+        if not model_card.is_file() or "license: mit" not in model_card.read_text(
+            encoding="utf-8", errors="replace"
+        ).lower():
+            errors.append(
+                f"Для Whisper {name} отсутствует model card с объявленной лицензией MIT: {model_card}"
+            )
 
     for name in ("qwen2.5-1.5b-instruct", "qwen2.5-3b-instruct"):
         model = models / "qwen" / f"{name}.gguf"
