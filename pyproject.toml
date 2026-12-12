@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-clip-factory"
+version = "1.2.0"
+description = "Offline AI-assisted clip discovery and cutting for vertical videos"
+requires-python = ">=3.10"
+dependencies = [
+  "PySide6>=6.6,<6.9",
+  "platformdirs>=4.0",
+]
+
+[project.optional-dependencies]
+speech = ["faster-whisper>=1.0,<2"]
+semantic = ["llama-cpp-python>=0.2.80"]
+dev = ["pytest>=8", "pytest-qt>=4.4", "ruff>=0.5"]
+
+[project.scripts]
+ai-clip-factory = "ai_clip_factory.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
