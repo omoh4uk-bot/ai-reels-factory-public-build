@@ -24,6 +24,8 @@ $Qwen15 = Join-Path $Models 'qwen/qwen2.5-1.5b-instruct.gguf'
 $Qwen3 = Join-Path $Models 'qwen/qwen2.5-3b-instruct.gguf'
 if (!(Test-Path $Whisper) -or !(Test-Path $Qwen15) -or !(Test-Path $Qwen3)) { python tools/prepare_models.py --destination $Models }
 foreach ($File in @((Join-Path $Models 'whisper/tiny/model.bin'),$Whisper,(Join-Path $Models 'whisper/small/model.bin'),$Qwen15,$Qwen3)) { if (!(Test-Path $File)) { throw "Missing model asset: $File" } }
+python tools/verify_release_assets.py --resources (Join-Path $Root 'resources')
+if ($LASTEXITCODE -ne 0) { throw 'Offline release asset/license verification failed. Packaging stopped.' }
 if (Test-Path 'build') { Remove-Item 'build' -Recurse -Force }
 if (Test-Path 'dist/AI Clip Factory') { Remove-Item 'dist/AI Clip Factory' -Recurse -Force }
 pyinstaller --noconfirm --clean --windowed --onedir --name 'AI Clip Factory' --collect-all PySide6 --collect-all shiboken6 --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all llama_cpp --add-data 'resources;resources' src/ai_clip_factory/__main__.py
