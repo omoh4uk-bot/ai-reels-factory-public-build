@@ -82,3 +82,26 @@ def test_export_rejects_invalid_ffmpeg_output_and_removes_partial_file(tmp_path,
     assert not destination.exists()
     assert not list(tmp_path.glob("*.partial.mp4"))
     assert not list(tmp_path.glob(".*.partial.mp4"))
+
+
+def test_export_rejects_output_with_changed_resolution(tmp_path, monkeypatch):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    destination = tmp_path / "clip.mp4"
+    calls = 0
+
+    def fake_probe(path):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return VideoInfo(1080, 1920, 30, 60, "hevc", "aac", 48000, 2)
+        return VideoInfo(720, 1280, 30, 15, "h264", "aac", 48000, 2)
+
+    monkeypatch.setattr(render, "probe_video", fake_probe)
+    monkeypatch.setattr(render.subprocess, "Popen", SuccessfulProcess)
+
+    with pytest.raises(render.RenderError, match="Разрешение"):
+        render.export_clip(source, destination, 10, 25)
+
+    assert not destination.exists()
+    assert not list(tmp_path.glob(".*.partial.mp4"))
