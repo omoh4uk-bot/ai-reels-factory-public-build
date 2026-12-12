@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ai_clip_factory.media import probe_video
 from ai_clip_factory.runtime import bundled_executable
+from ai_clip_factory.runtime import bundled_executable
 
 
 QUALITY_CRF = {
@@ -45,6 +46,7 @@ def export_clip(
         while destination.with_name(f"{stem}_{index}{suffix}").exists():
             index += 1
         destination = destination.with_name(f"{stem}_{index}{suffix}")
+    ffmpeg = ffmpeg or bundled_executable("ffmpeg")
     ffmpeg = ffmpeg or bundled_executable("ffmpeg")
     info = probe_video(source)
     temporary = destination.with_name(destination.stem + ".partial.mp4")
