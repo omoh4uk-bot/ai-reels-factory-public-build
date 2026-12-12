@@ -1,13 +1,16 @@
 """Qwen semantic candidate discovery through an explicit local GGUF adapter."""
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable, Iterable
 
 from ai_clip_factory.domain import ClipCandidate
+from ai_clip_factory.persistence import atomic_write_text
 from ai_clip_factory.speech import TranscriptSegment
 
 
@@ -92,7 +95,7 @@ class QwenSemanticEngine:
             self._llm = Llama(
                 model_path=str(self.model_path),
                 n_ctx=self.context_size,
-                n_threads=max(1, __import__("os").cpu_count() or 1),
+                n_threads=max(1, os.cpu_count() or 1),
                 n_gpu_layers=0,
                 verbose=False,
             )
@@ -141,19 +144,78 @@ start/end — глобальные секунды исходного видео,
             raise SemanticError("Ожидался список кандидатов.")
         return [x for x in data if isinstance(x, dict)]
 
+    def _checkpoint_fingerprint(self, segments: list[TranscriptSegment], settings: AnalysisSettings) -> str:
+        try:
+            stat = self.model_path.stat()
+            model_identity = [str(self.model_path.resolve()), stat.st_size, stat.st_mtime_ns]
+        except OSError:
+            model_identity = [str(self.model_path)]
+        transcript = [
+            {"start": s.start, "end": s.end, "text": s.text, "words": s.words}
+            for s in segments
+        ]
+        payload = {
+            "version": 1,
+            "model": model_identity,
+            "context_size": self.context_size,
+            "settings": asdict(settings),
+            "transcript": transcript,
+        }
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+    @staticmethod
+    def _read_checkpoint(path: Path, fingerprint: str, chunk_count: int):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data.get("fingerprint") != fingerprint or data.get("chunk_count") != chunk_count:
+                return 0, []
+            completed = int(data.get("completed_chunks", 0))
+            if completed < 0 or completed > chunk_count:
+                return 0, []
+            candidates = [ClipCandidate.from_dict(item) for item in data.get("candidates", [])]
+            return completed, candidates
+        except (OSError, ValueError, TypeError, KeyError):
+            return 0, []
+
+    @staticmethod
+    def _write_checkpoint(path: Path, fingerprint: str, chunk_count: int,
+                          completed_chunks: int, candidates: list[ClipCandidate]) -> None:
+        payload = {
+            "version": 1,
+            "fingerprint": fingerprint,
+            "chunk_count": chunk_count,
+            "completed_chunks": completed_chunks,
+            "candidates": [asdict(candidate) for candidate in candidates],
+        }
+        atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
+
     def analyze(
         self,
         segments: list[TranscriptSegment],
         settings: AnalysisSettings,
         cancel=None,
         progress: Callable[[str], None] | None = None,
+        checkpoint_path: Path | None = None,
     ) -> list[ClipCandidate]:
-        llm = self.load()
-        candidates: list[ClipCandidate] = []
-        seen: set[tuple[int, int]] = set()
+        chunks = list(transcript_chunks(segments))
+        fingerprint = self._checkpoint_fingerprint(segments, settings)
+        completed_chunks, candidates = (0, [])
+        if checkpoint_path is not None and Path(checkpoint_path).is_file():
+            completed_chunks, candidates = self._read_checkpoint(
+                Path(checkpoint_path), fingerprint, len(chunks)
+            )
+        seen: set[tuple[int, int]] = {(round(c.start), round(c.end)) for c in candidates}
         try:
-            chunks = list(transcript_chunks(segments))
+            if completed_chunks < len(chunks):
+                llm = self.load()
+            else:
+                llm = None
+            if progress and completed_chunks:
+                progress(f"Продолжаю анализ с части {completed_chunks + 1} из {len(chunks)}")
             for index, chunk in enumerate(chunks, start=1):
+                if index <= completed_chunks:
+                    continue
                 if cancel is not None and cancel.is_set():
                     break
                 lines = "\n".join(f"[{s.start:.2f} - {s.end:.2f}] {s.text}" for s in chunk)
@@ -178,7 +240,6 @@ start/end — глобальные секунды исходного видео,
                     key = (round(start), round(end))
                     if key in seen:
                         continue
-                    # Remove near-identical overlapping suggestions from chunk overlap.
                     duplicate = any(
                         min(end, old.end) - max(start, old.start) > 0.8 * min(end - start, old.duration)
                         for old in candidates
@@ -193,9 +254,17 @@ start/end — глобальные секунды исходного видео,
                         explanation=str(item.get("explanation") or ""),
                         recommended=bool(item.get("recommended", False)),
                     ))
+                completed_chunks = index
+                if checkpoint_path is not None:
+                    self._write_checkpoint(
+                        Path(checkpoint_path), fingerprint, len(chunks), completed_chunks, candidates
+                    )
                 if progress:
                     progress(f"Анализ смысловых фрагментов: часть {index} из {len(chunks)}")
-            return sorted(candidates, key=lambda c: c.start)
+            result = sorted(candidates, key=lambda c: c.start)
+            if completed_chunks == len(chunks) and checkpoint_path is not None:
+                Path(checkpoint_path).unlink(missing_ok=True)
+            return result
         except SemanticError:
             raise
         except Exception as exc:
