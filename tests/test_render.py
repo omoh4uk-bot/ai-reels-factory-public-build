@@ -8,7 +8,7 @@ from ai_clip_factory.media import VideoInfo
 
 
 class SuccessfulProcess:
-    def __init__(self, command):
+    def __init__(self, command, **kwargs):
         self.command = command
         self.returncode = 0
         Path(command[-1]).write_bytes(b"rendered-video")
