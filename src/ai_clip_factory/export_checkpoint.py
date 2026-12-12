@@ -30,9 +30,27 @@ def load_or_create_checkpoint(
     path = Path(path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data.get("fingerprint") == fingerprint and data.get("candidate_ids") == [x["id"] for x in candidates]:
-            if all(isinstance(item.get("filename"), str) for item in data.get("items", {}).values()):
-                return data
+        expected_ids = [x["id"] for x in candidates]
+        items = data.get("items", {})
+        valid_items = (
+            isinstance(items, dict)
+            and set(items) == set(expected_ids)
+            and all(
+                isinstance(item, dict)
+                and isinstance(item.get("filename"), str)
+                and Path(item["filename"]).name == item["filename"]
+                and item["filename"].lower().endswith(".mp4")
+                and isinstance(item.get("completed"), bool)
+                for item in items.values()
+            )
+        )
+        if (
+            data.get("version") == 1
+            and data.get("fingerprint") == fingerprint
+            and data.get("candidate_ids") == expected_ids
+            and valid_items
+        ):
+            return data
     except (OSError, ValueError, TypeError, KeyError):
         pass
 
