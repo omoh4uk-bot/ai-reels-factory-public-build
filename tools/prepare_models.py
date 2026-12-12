@@ -69,7 +69,10 @@ def prepare_models(destination: Path) -> None:
         ))
         target = qwen_root / target_name
         if downloaded.resolve() != target.resolve():
-            shutil.copy2(downloaded, target)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists():
+                target.unlink()
+            shutil.move(str(downloaded), str(target))
         license_file = hf_hub_download(
             repo_id=repo_id, revision=revision, filename="LICENSE", local_dir=str(qwen_root)
         )
