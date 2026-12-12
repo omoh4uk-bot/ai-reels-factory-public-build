@@ -23,7 +23,7 @@ from ai_clip_factory.domain import ClipCandidate
 from ai_clip_factory.model_catalog import ModelCatalog, ModelEntry
 from ai_clip_factory.runtime import resource_path
 from ai_clip_factory.persistence import atomic_write_text
-from ai_clip_factory.export_checkpoint import export_fingerprint, load_or_create_checkpoint, mark_export_completed, export_output_is_ready
+from ai_clip_factory.export_checkpoint import export_fingerprint, load_or_create_checkpoint, export_output_is_ready
 
 DEFAULT_ROOT = Path(r"D:\AI Clip Factory Projects")
 MIN_FREE_GB = 10
