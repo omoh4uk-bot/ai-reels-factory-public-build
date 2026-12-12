@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from ai_clip_factory import render
-from ai_clip_factory.media import VideoInfo
+from ai_clip_factory.media import MediaError, VideoInfo
 
 
 class SuccessfulProcess:
@@ -71,7 +71,7 @@ def test_export_rejects_invalid_ffmpeg_output_and_removes_partial_file(tmp_path,
         calls += 1
         if calls == 1:
             return VideoInfo(1080, 1920, 30, 60, "hevc", "aac", 48000, 2)
-        raise render.MediaError("invalid output")
+        raise MediaError("invalid output")
 
     monkeypatch.setattr(render, "probe_video", fake_probe)
     monkeypatch.setattr(render.subprocess, "Popen", SuccessfulProcess)
