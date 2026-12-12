@@ -220,6 +220,13 @@ class MainWindow(QMainWindow):
             self.status.setText(f"Видео добавлено: {info.width}×{info.height}, {info.fps:.2f} FPS, {info.duration/60:.1f} мин.")
         except (MediaError,OSError) as e: QMessageBox.warning(self,"Видео не добавлено",str(e))
 
+    def _choose_whisper_folder(self):
+        path=QFileDialog.getExistingDirectory(self,"Выберите папку с моделями Whisper",str(self.whisper_root))
+        if path:
+            self.whisper_root=Path(path)
+            self._save_app_settings()
+            self.status.setText(f"Папка Whisper: {self.whisper_root}")
+
     def _choose_qwen(self):
         path,_=QFileDialog.getOpenFileName(self,"Выберите локальную модель Qwen","", "Модель GGUF (*.gguf)")
         if path:
@@ -318,6 +325,12 @@ class MainWindow(QMainWindow):
                 self.table.setItem(row,6,QTableWidgetItem("Рекомендуется" if c.recommended else ""))
         self._updating=False
         self.cut_button.setEnabled(bool(p and any(c.selected for c in p.candidates)) and not self._busy())
+
+    def _preview_candidate(self,row,column,previous_row=-1,previous_column=-1):
+        if not self.current_project or row<0 or row>=len(self.current_project.candidates):
+            return
+        candidate=self.current_project.candidates[row]
+        self.player.setPosition(int(candidate.start*1000))
 
     def _candidate_changed(self,item):
         if self._updating or not self.current_project:return
