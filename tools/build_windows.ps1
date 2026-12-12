@@ -2,7 +2,13 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 python -m pip install --upgrade pip
-python -m pip install -e '.[speech,semantic,build]'
+python -m pip install -e '.[speech,build]'
+$env:FORCE_CMAKE = '1'
+$env:CMAKE_ARGS = '-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=OFF -DGGML_AVX512=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF'
+python -m pip install --no-cache-dir --no-binary=llama-cpp-python 'llama-cpp-python>=0.2.80'
+if ($LASTEXITCODE -ne 0) { throw 'Could not build the CPU-compatible Qwen runtime. Install Visual Studio C++ Build Tools and CMake on the build machine.' }
+Remove-Item Env:FORCE_CMAKE
+Remove-Item Env:CMAKE_ARGS
 $Ffmpeg = Join-Path $Root 'resources/ffmpeg/bin/ffmpeg.exe'
 $Ffprobe = Join-Path $Root 'resources/ffmpeg/bin/ffprobe.exe'
 $License = Join-Path $Root 'resources/ffmpeg/LICENSE.txt'
