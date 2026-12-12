@@ -19,6 +19,8 @@ class VideoInfo:
     duration: float
     video_codec: str
     audio_codec: str | None
+    audio_sample_rate: int | None = None
+    audio_channels: int | None = None
 
     @property
     def is_vertical_9_16(self) -> bool:
@@ -56,6 +58,8 @@ def probe_video(path: Path, ffprobe: str = "ffprobe") -> VideoInfo:
         duration=float(payload.get("format", {}).get("duration", video.get("duration", 0))),
         video_codec=str(video.get("codec_name", "")),
         audio_codec=str(audio.get("codec_name")) if audio else None,
+        audio_sample_rate=int(audio["sample_rate"]) if audio and audio.get("sample_rate") else None,
+        audio_channels=int(audio["channels"]) if audio and audio.get("channels") else None,
     )
 
 
