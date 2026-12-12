@@ -22,11 +22,13 @@ if (!(Test-Path $Ffmpeg) -or !(Test-Path $Ffprobe)) {
 if (!(Test-Path $Ffmpeg) -or !(Test-Path $Ffprobe)) { throw 'FFmpeg and FFprobe binaries were not prepared.' }
 if (!(Test-Path $License)) { throw 'FFmpeg license file missing. Review and add the exact build license at resources/ffmpeg/LICENSE.txt before packaging.' }
 $Models = Join-Path $Root 'resources/models'
+$WhisperTiny = Join-Path $Models 'whisper/tiny/model.bin'
 $Whisper = Join-Path $Models 'whisper/base/model.bin'
+$WhisperSmall = Join-Path $Models 'whisper/small/model.bin'
 $Qwen15 = Join-Path $Models 'qwen/qwen2.5-1.5b-instruct.gguf'
 $Qwen3 = Join-Path $Models 'qwen/qwen2.5-3b-instruct.gguf'
-if (!(Test-Path $Whisper) -or !(Test-Path $Qwen15) -or !(Test-Path $Qwen3)) { python tools/prepare_models.py --destination $Models; if ($LASTEXITCODE -ne 0) { throw 'Could not prepare offline AI models.' } }
-foreach ($File in @((Join-Path $Models 'whisper/tiny/model.bin'),$Whisper,(Join-Path $Models 'whisper/small/model.bin'),$Qwen15,$Qwen3)) { if (!(Test-Path $File)) { throw "Missing model asset: $File" } }
+if (!(Test-Path $WhisperTiny) -or !(Test-Path $Whisper) -or !(Test-Path $WhisperSmall) -or !(Test-Path $Qwen15) -or !(Test-Path $Qwen3)) { python tools/prepare_models.py --destination $Models; if ($LASTEXITCODE -ne 0) { throw 'Could not prepare offline AI models.' } }
+foreach ($File in @($WhisperTiny,$Whisper,$WhisperSmall,$Qwen15,$Qwen3)) { if (!(Test-Path $File)) { throw "Missing model asset: $File" } }
 python tools/verify_release_assets.py --resources (Join-Path $Root 'resources')
 if ($LASTEXITCODE -ne 0) { throw 'Offline release asset/license verification failed. Packaging stopped.' }
 python tools/verify_release_assets.py --resources (Join-Path $Root 'resources')
