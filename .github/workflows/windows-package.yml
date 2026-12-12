@@ -1,0 +1,39 @@
+name: Windows package (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed." }
+
+      - name: Build offline Windows installer
+        shell: pwsh
+        run: |
+          ./tools/build_windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Windows packaging failed." }
+
+      - name: Upload installer for internal validation
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Clip-Factory-Windows-Installer
+          path: dist-installer/*.exe
+          if-no-files-found: error
+          retention-days: 3
