@@ -3,7 +3,7 @@ from __future__ import annotations
 import json, shutil, sys, threading, time
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal, QUrl
+from PySide6.QtCore import Qt, QThread, Signal, QUrl, QTimer
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
@@ -91,6 +91,15 @@ class MainWindow(QMainWindow):
         self.max_spin=QSpinBox(); self.max_spin.setRange(1,1800); self.max_spin.setValue(90)
         self.profanity_combo=QComboBox(); self.profanity_combo.addItems(["Разрешать","Не рекомендовать"])
         self.instruction=QTextEdit(); self.instruction.setPlaceholderText("Дополнительная инструкция для AI (необязательно)"); self.instruction.setMaximumHeight(80)
+        self.settings_timer=QTimer(self); self.settings_timer.setSingleShot(True); self.settings_timer.setInterval(500)
+        self.settings_timer.timeout.connect(self._save_project_settings)
+        self.whisper_combo.currentTextChanged.connect(self._schedule_settings_save)
+        self.strict_combo.currentTextChanged.connect(self._schedule_settings_save)
+        self.min_spin.valueChanged.connect(self._schedule_settings_save)
+        self.max_spin.valueChanged.connect(self._schedule_settings_save)
+        self.profanity_combo.currentIndexChanged.connect(self._schedule_settings_save)
+        self.quality_combo.currentTextChanged.connect(self._schedule_settings_save)
+        self.instruction.textChanged.connect(self._schedule_settings_save)
         self._build_layout(); self._refresh_projects(); self._set_enabled(False)
         self._check_disk_space()
 
@@ -162,11 +171,35 @@ class MainWindow(QMainWindow):
 
     def _update_workspace(self):
         p=self.current_project
+        self._updating=True
+        if p:
+            self.whisper_combo.setCurrentText(p.whisper_model)
+            self.strict_combo.setCurrentText({"soft":"Мягкая","balanced":"Сбалансированная","strict":"Строгая"}.get(p.strictness,"Сбалансированная"))
+            self.min_spin.setValue(p.min_duration); self.max_spin.setValue(p.max_duration)
+            self.profanity_combo.setCurrentIndex(0 if p.profanity_mode=="allow" else 1)
+            self.quality_combo.setCurrentText(p.quality)
+            self.instruction.setPlainText(p.user_instruction)
+        self._updating=False
         self.source_label.setText(str(p.source_video) if p and p.source_video else "Исходное видео не выбрано")
         self._set_enabled(not self._busy())
         self._load_candidates()
         self.status.setText(f"Проект: {p.name}" if p else "Создайте проект или выберите существующий.")
         if p and p.source_video and Path(p.source_video).exists(): self.player.setSource(QUrl.fromLocalFile(str(p.source_video)))
+
+    def _schedule_settings_save(self, *_):
+        if self.current_project and not self._updating:
+            self.settings_timer.start()
+
+    def _save_project_settings(self):
+        p=self.current_project
+        if not p or self._updating:return
+        p.whisper_model=self.whisper_combo.currentText()
+        p.strictness={"Мягкая":"soft","Сбалансированная":"balanced","Строгая":"strict"}[self.strict_combo.currentText()]
+        p.min_duration=self.min_spin.value(); p.max_duration=self.max_spin.value()
+        p.profanity_mode="allow" if self.profanity_combo.currentIndex()==0 else "discourage"
+        p.quality=self.quality_combo.currentText()
+        p.user_instruction=self.instruction.toPlainText()
+        self.store.save(p)
 
     def _create_project(self):
         d=NewProjectDialog(self)
