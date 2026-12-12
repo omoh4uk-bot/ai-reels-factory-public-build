@@ -391,7 +391,7 @@ class MainWindow(QMainWindow):
                 if not transcript: raise RuntimeError("Whisper не распознал речь или операция остановлена.")
                 transcript_file.parent.mkdir(parents=True,exist_ok=True)
                 transcript_file.write_text(
-                    json.dumps([{"start":x.start,"end":x.end,"text":x.text} for x in transcript],
+                    json.dumps([{"start":x.start,"end":x.end,"text":x.text,"words":x.words} for x in transcript],
                                ensure_ascii=False,indent=2),encoding="utf-8"
                 )
             if cancel.is_set(): raise RuntimeError("Операция остановлена.")
