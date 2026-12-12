@@ -22,7 +22,7 @@
 - Bundled FFmpeg/FFprobe resolver; scripts to prepare full FFmpeg runtime assets and offline Whisper/Qwen models.
 - First-run diagnostics for project storage, free disk, FFmpeg/FFprobe and Whisper/Qwen models.
 - Bundled Whisper/Qwen resource paths are resolved consistently from the packaged resources directory.
-- Windows PyInstaller + Inno Setup build scripts, plus a fail-closed preflight for FFmpeg binaries/DLLs, all five model files and their license notices before packaging.
+- Windows PyInstaller + Inno Setup build scripts with fail-fast command checks, plus a fail-closed preflight for FFmpeg binaries/DLLs, all five model files and their license notices before packaging.
 - Windows GitHub Actions checks: source compilation, desktop import, window construction and unit tests.
 
 ## In progress / not yet complete
