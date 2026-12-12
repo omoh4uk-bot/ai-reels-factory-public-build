@@ -1,6 +1,6 @@
 """Russian-language desktop UI for AI Clip Factory v1.2."""
 from __future__ import annotations
-import json, shutil, sys, threading, time
+import json, re, shutil, sys, threading, time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal, QUrl, QTimer
@@ -122,6 +122,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("AI Clip Factory"); self.resize(1450,900)
         self.root=self._choose_root(); self.store=ProjectStore(self.root)
         self.current_project=None; self.worker=None; self._updating=False
+        self._task_started_at=0.0; self._task_total_duration=0.0; self._task_kind="analysis"
         self.model_settings_path=self.root/"app_settings.json"
         self.app_settings=self._load_app_settings()
         self.user_models_root=Path.home()/"AppData"/"Local"/"AI Clip Factory"/"Models"
@@ -372,6 +373,9 @@ class MainWindow(QMainWindow):
             profanity_mode="allow" if self.profanity_combo.currentIndex()==0 else "discourage",
             user_instruction=self.instruction.toPlainText())
         source=Path(p.source_video); whisper_dir=self.whisper_root; qwen=Path(self.qwen_path)
+        self._task_kind="analysis"
+        try: self._task_total_duration=probe_video(source).duration
+        except MediaError: self._task_total_duration=0.0
         def task(cancel,progress):
             from ai_clip_factory.speech import TranscriptSegment
             transcript_file=p.folder/"Settings"/"transcript.json"
@@ -418,6 +422,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self,"Недостаточно места",f"На диске менее {MIN_FREE_GB} ГБ свободного места."); return
         except OSError: pass
         source=Path(p.source_video); quality=self.quality_combo.currentText(); folder=p.folder/"Clips"
+        self._task_kind="export"; self._task_total_duration=float(len(selected))
         def task(cancel,progress):
             done=[]
             for i,c in enumerate(selected,1):
@@ -429,6 +434,7 @@ class MainWindow(QMainWindow):
                     filename=f"{name}_{suffix:02d}.mp4"; suffix+=1
                 out=export_clip(source,folder/filename,c.start,c.end,quality,cancel=cancel)
                 done.append(str(out))
+                progress(f"Создан фрагмент {i} из {len(selected)}")
             return done
         self._run_task(task,self._export_done)
 
@@ -439,14 +445,45 @@ class MainWindow(QMainWindow):
 
     def _run_task(self,task,done):
         if self._busy():return
-        self.worker=TaskWorker(task,self); self.worker.progress.connect(self.status.setText)
+        self.worker=TaskWorker(task,self); self.worker.progress.connect(self._handle_progress)
+        self._task_started_at=time.monotonic()
         self.worker.completed.connect(lambda value:(done(value),self._task_finished()))
         self.worker.failed.connect(lambda error:(QMessageBox.critical(self,"Ошибка операции",error),self._task_finished()))
-        self.progress.setVisible(True); self.progress.setRange(0,0); self.stop_button.setEnabled(True)
+        self.progress.setVisible(True); self.progress.setRange(0,100); self.progress.setValue(0); self.stop_button.setEnabled(True)
         self.analyze_button.setEnabled(False); self.cut_button.setEnabled(False); self.import_button.setEnabled(False)
         self.project_list.setEnabled(False)
         self.create_button.setEnabled(False); self.rename_button.setEnabled(False); self.delete_button.setEnabled(False)
         self.worker.start()
+
+    def _handle_progress(self,message):
+        percent=0
+        if self._task_kind=="analysis":
+            match=re.search(r"Распознано до (\\d+(?:\\.\\d+)?) сек",message)
+            if match and self._task_total_duration>0:
+                percent=min(70,int(float(match.group(1))/self._task_total_duration*70))
+            match=re.search(r"часть (\\d+) из (\\d+)",message)
+            if match:
+                current,total=map(int,match.groups())
+                percent=70+int(current/max(1,total)*30)
+            if message.startswith("Использую сохранённую расшифровку") or message.startswith("Загрузка Qwen"):
+                percent=max(percent,70)
+        elif self._task_kind=="export":
+            match=re.search(r"Создан фрагмент (\\d+) из (\\d+)",message)
+            if match:
+                current,total=map(int,match.groups())
+                percent=int(current/max(1,total)*100)
+            else:
+                match=re.search(r"Создание фрагмента (\\d+) из (\\d+)",message)
+                if match:
+                    current,total=map(int,match.groups())
+                    percent=int((current-1)/max(1,total)*100)
+        elapsed=max(0,int(time.monotonic()-self._task_started_at))
+        detail=f"{message} · {percent}% · прошло {elapsed//60} мин {elapsed%60} сек"
+        if percent>0 and percent<100:
+            remaining=max(0,int(elapsed*(100-percent)/percent))
+            detail+=f" · осталось около {remaining//60} мин {remaining%60} сек"
+        self.progress.setValue(percent)
+        self.status.setText(detail)
 
     def _task_finished(self):
         self.progress.setVisible(False); self.stop_button.setEnabled(False)
