@@ -1,13 +1,17 @@
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
+python -m pip install --upgrade pip
+python -m pip install -e '.[speech,semantic,build]'
 $Ffmpeg = Join-Path $Root 'resources/ffmpeg/bin/ffmpeg.exe'
 $Ffprobe = Join-Path $Root 'resources/ffmpeg/bin/ffprobe.exe'
 $License = Join-Path $Root 'resources/ffmpeg/LICENSE.txt'
-if (!(Test-Path $Ffmpeg) -or !(Test-Path $Ffprobe)) { throw 'Add licensed ffmpeg.exe and ffprobe.exe under resources/ffmpeg/bin/.' }
-if (!(Test-Path $License)) { throw 'Add the exact FFmpeg build license at resources/ffmpeg/LICENSE.txt.' }
-python -m pip install --upgrade pip
-python -m pip install -e '.[speech,semantic,build]'
+if (!(Test-Path $Ffmpeg) -or !(Test-Path $Ffprobe)) {
+    Write-Host 'Preparing FFmpeg runtime binaries for this build machine.'
+    python tools/prepare_ffmpeg.py --destination (Join-Path $Root 'resources/ffmpeg/bin')
+}
+if (!(Test-Path $Ffmpeg) -or !(Test-Path $Ffprobe)) { throw 'FFmpeg and FFprobe binaries were not prepared.' }
+if (!(Test-Path $License)) { throw 'FFmpeg license file missing. Review and add the exact build license at resources/ffmpeg/LICENSE.txt before packaging.' }
 $Models = Join-Path $Root 'resources/models'
 $Whisper = Join-Path $Models 'whisper/base/model.bin'
 $Qwen15 = Join-Path $Models 'qwen/qwen2.5-1.5b-instruct.gguf'
