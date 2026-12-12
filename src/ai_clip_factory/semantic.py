@@ -143,8 +143,22 @@ start/end — глобальные секунды исходного видео,
                         continue
                     if start < 0 or end <= start:
                         continue
+                    # Snap model-proposed times to complete recognized utterances.
+                    first = next((s for s in chunk if s.end >= start), None)
+                    last = next((s for s in reversed(chunk) if s.start <= end), None)
+                    if first is None or last is None or last.end <= first.start:
+                        continue
+                    start = max(0.0, first.start - 1.0)
+                    end = last.end + 1.0
                     key = (round(start), round(end))
                     if key in seen:
+                        continue
+                    # Remove near-identical overlapping suggestions from chunk overlap.
+                    duplicate = any(
+                        min(end, old.end) - max(start, old.start) > 0.8 * min(end - start, old.duration)
+                        for old in candidates
+                    )
+                    if duplicate:
                         continue
                     seen.add(key)
                     candidates.append(ClipCandidate(
