@@ -325,7 +325,7 @@ class MainWindow(QMainWindow):
         if not self.qwen_path or not self.qwen_path.is_file():
             QMessageBox.warning(self,"Не выбрана модель Qwen","Выберите локальный файл модели Qwen в формате GGUF."); return
         try:
-            if shutil.disk_usage(p.folder).free < 2*1024**3:
+            if shutil.disk_usage(p.folder).free < MIN_FREE_GB*1024**3:
                 QMessageBox.warning(self,"Недостаточно места","Для анализа необходимо освободить место на диске."); return
         except OSError: pass
         model=self.whisper_combo.currentText()
@@ -359,17 +359,20 @@ class MainWindow(QMainWindow):
         if not selected:
             QMessageBox.information(self,"Нет выбранных фрагментов","Отметьте фрагменты для нарезки."); return
         try:
-            if shutil.disk_usage(p.folder).free < 1024**3:
-                QMessageBox.warning(self,"Недостаточно места","На диске менее 1 ГБ свободного места."); return
+            if shutil.disk_usage(p.folder).free < MIN_FREE_GB*1024**3:
+                QMessageBox.warning(self,"Недостаточно места",f"На диске менее {MIN_FREE_GB} ГБ свободного места."); return
         except OSError: pass
         source=Path(p.source_video); quality=self.quality_combo.currentText(); folder=p.folder/"Clips"
         def task(cancel,progress):
             done=[]
             for i,c in enumerate(selected,1):
                 if cancel.is_set(): break
-                name=f"{c.title.strip() or 'Фрагмент'}".replace("/","_").replace("\\","_")[:70]
+                name="".join(ch if ch not in '<>:"/\\\\|?*' else "_" for ch in (c.title.strip() or "Фрагмент"))[:70].strip(" .") or "Фрагмент"
                 progress(f"Создание фрагмента {i} из {len(selected)}…")
-                out=export_clip(source,folder/f"{name}.mp4",c.start,c.end,quality,cancel=cancel)
+                filename=f"{name}.mp4"; suffix=1
+                while (folder/filename).exists():
+                    filename=f"{name}_{suffix:02d}.mp4"; suffix+=1
+                out=export_clip(source,folder/filename,c.start,c.end,quality,cancel=cancel)
                 done.append(str(out))
             return done
         self._run_task(task,self._export_done)
