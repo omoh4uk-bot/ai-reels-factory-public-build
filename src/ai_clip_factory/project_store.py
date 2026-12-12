@@ -46,7 +46,15 @@ class ProjectStore:
                 projects.append(self.load(manifest.parent))
             except (OSError, ValueError, TypeError, KeyError):
                 continue
-        return sorted(projects, key=lambda p: p.last_opened_at or p.folder.stat().st_mtime, reverse=True)
+        def last_opened(project: Project) -> float:
+            if project.last_opened_at:
+                try:
+                    return datetime.fromisoformat(project.last_opened_at).timestamp()
+                except ValueError:
+                    pass
+            return project.folder.stat().st_mtime
+
+        return sorted(projects, key=last_opened, reverse=True)
 
     def import_source(self, project: Project, source: Path) -> Path:
         source = Path(source)
