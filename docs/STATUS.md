@@ -14,12 +14,13 @@
 - Existing export files are not overwritten; output names are made unique.
 - Disk-space warnings, project folder / clips folder opening, safe project deletion choices.
 - Event log file for analysis and export operations.
-- Bundled FFmpeg/FFprobe resolver and reproducible model-asset preparation script.
+- Bundled FFmpeg/FFprobe resolver; scripts to prepare full FFmpeg runtime assets and offline Whisper/Qwen models.
+- Windows PyInstaller + Inno Setup build scripts and a third-party license review gate.
 - Windows GitHub Actions checks: source compilation, desktop import, window construction and unit tests.
 
 ## In progress / not yet complete
-- Actual bundled Whisper/Qwen weights and FFmpeg binaries in the release package.
-- First-run setup wizard and full runtime dependency packaging.
+- Execute the Windows packaging scripts with actual model assets and FFmpeg binaries; verify the complete installer on a clean offline Windows machine.
+- First-run setup wizard and final runtime dependency packaging.
 - Progress percentage / ETA, sound notification preferences and safe restart/resume.
 - Full event-log viewer and detailed operation status.
 - Installer build and release pipeline.
