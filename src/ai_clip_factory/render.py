@@ -47,7 +47,6 @@ def export_clip(
             index += 1
         destination = destination.with_name(f"{stem}_{index}{suffix}")
     ffmpeg = ffmpeg or bundled_executable("ffmpeg")
-    ffmpeg = ffmpeg or bundled_executable("ffmpeg")
     info = probe_video(source)
     temporary = destination.with_name(destination.stem + ".partial.mp4")
     temporary.unlink(missing_ok=True)
