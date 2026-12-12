@@ -445,11 +445,15 @@ class MainWindow(QMainWindow):
         self.worker.failed.connect(lambda error:(QMessageBox.critical(self,"Ошибка операции",error),self._task_finished()))
         self.progress.setVisible(True); self.progress.setRange(0,0); self.stop_button.setEnabled(True)
         self.analyze_button.setEnabled(False); self.cut_button.setEnabled(False); self.import_button.setEnabled(False)
+        self.project_list.setEnabled(False)
+        self.create_button.setEnabled(False); self.rename_button.setEnabled(False); self.delete_button.setEnabled(False)
         self.worker.start()
 
     def _task_finished(self):
         self.progress.setVisible(False); self.stop_button.setEnabled(False)
         if self.worker: self.worker.wait(); self.worker.deleteLater(); self.worker=None
+        self.project_list.setEnabled(True)
+        self.create_button.setEnabled(True); self.rename_button.setEnabled(bool(self.current_project)); self.delete_button.setEnabled(bool(self.current_project))
         self._set_enabled(True)
 
     def _stop_task(self):
