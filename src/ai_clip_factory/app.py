@@ -397,7 +397,7 @@ class MainWindow(QMainWindow):
             if cancel.is_set(): raise RuntimeError("Операция остановлена.")
             progress("Загрузка Qwen и смысловой анализ…")
             candidates=QwenSemanticEngine(qwen).analyze(transcript,settings,cancel,progress)
-            return {"transcript":[{"start":x.start,"end":x.end,"text":x.text} for x in transcript],"candidates":candidates}
+            return {"transcript":[{"start":x.start,"end":x.end,"text":x.text,"words":x.words} for x in transcript],"candidates":candidates}
         self._run_task(task,self._analysis_done)
 
     def _analysis_done(self,result):
@@ -481,22 +481,46 @@ class MainWindow(QMainWindow):
         candidate=self.current_project.candidates[row]
         self.player.setPosition(int(candidate.start*1000))
 
+    def _snap_boundary(self,value,is_start):
+        if not self.current_project:return value
+        transcript_file=self.current_project.folder/"Settings"/"transcript.json"
+        try:
+            payload=json.loads(transcript_file.read_text(encoding="utf-8"))
+        except (OSError,ValueError):
+            return value
+        words=[w for segment in payload for w in segment.get("words",[]) if w.get("start") is not None and w.get("end") is not None]
+        if words:
+            key="start" if is_start else "end"
+            nearest=min(words,key=lambda w:abs(float(w[key])-value))
+            snapped=float(nearest[key])
+            return snapped if abs(snapped-value)<=2.0 else value
+        edges=[float(s["start"] if is_start else s["end"]) for s in payload if s.get("start") is not None and s.get("end") is not None]
+        if not edges:return value
+        snapped=min(edges,key=lambda edge:abs(edge-value))
+        return snapped if abs(snapped-value)<=2.0 else value
+
     def _candidate_changed(self,item):
         if self._updating or not self.current_project:return
         row=item.row(); p=self.current_project
         if row>=len(p.candidates):return
         c=p.candidates[row]
+        old_start,old_end=c.start,c.end
         try:
             if item.column()==0:c.selected=item.checkState()==Qt.CheckState.Checked
             elif item.column()==1:c.title=item.text().strip() or "Фрагмент"
-            elif item.column()==2:c.start=max(0,float(item.text()))
-            elif item.column()==3:c.end=max(c.start+0.1,float(item.text()))
+            elif item.column()==2:c.start=max(0,self._snap_boundary(float(item.text()),True))
+            elif item.column()==3:c.end=max(c.start+0.1,self._snap_boundary(float(item.text()),False))
+            if c.end<=c.start:
+                c.start,c.end=old_start,old_end
+                raise ValueError("Начало должно быть раньше конца.")
             if c.duration<self.min_spin.value() or c.duration>self.max_spin.value():
                 self.status.setText("Предупреждение: длительность фрагмента вне заданного диапазона.")
             self.store.save(p)
         except ValueError:
-            QMessageBox.warning(self,"Неверное время","Введите время в секундах.")
+            QMessageBox.warning(self,"Неверное время","Введите корректные границы в секундах.")
         self._updating=True
+        self.table.item(row,2).setText(f"{c.start:.2f}")
+        self.table.item(row,3).setText(f"{c.end:.2f}")
         self.table.item(row,4).setText(f"{c.duration:.1f}")
         self._updating=False
         self.cut_button.setEnabled(any(x.selected for x in p.candidates))
