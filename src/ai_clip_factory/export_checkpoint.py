@@ -82,3 +82,16 @@ def load_or_create_checkpoint(
 def mark_export_completed(path: Path, checkpoint: dict, candidate_id: str) -> None:
     checkpoint["items"][candidate_id]["completed"] = True
     atomic_write_text(Path(path), json.dumps(checkpoint, ensure_ascii=False, indent=2))
+
+
+def export_output_is_ready(
+    checkpoint_path: Path, checkpoint: dict, candidate_id: str, clips_folder: Path
+) -> bool:
+    """Recognize a completed atomic output even if the process died before checkpoint update."""
+    entry = checkpoint["items"][candidate_id]
+    output = Path(clips_folder) / entry["filename"]
+    if not output.is_file() or output.stat().st_size <= 0:
+        return False
+    if not entry["completed"]:
+        mark_export_completed(checkpoint_path, checkpoint, candidate_id)
+    return True
