@@ -45,6 +45,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AI-Clip-Factory-Windows-Installer
-          path: dist-installer/*.exe
+          path: dist-installer/*
           if-no-files-found: error
           retention-days: 3
