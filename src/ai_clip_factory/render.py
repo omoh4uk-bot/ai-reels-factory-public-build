@@ -42,13 +42,17 @@ def export_clip(
         "-c:v", "libx264", "-preset", "medium", "-crf", QUALITY_CRF[quality],
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
     ]
+    if info.audio_sample_rate:
+        command += ["-ar", str(info.audio_sample_rate)]
+    if info.audio_channels:
+        command += ["-ac", str(info.audio_channels)]
     if info.fps > 0:
         command += ["-r", f"{info.fps:.6f}"]
     command += ["-movflags", "+faststart", str(temporary)]
 
     process = None
     try:
-        process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         while process.poll() is None:
             if cancel is not None and cancel.is_set():
                 process.terminate()
@@ -58,9 +62,8 @@ def export_clip(
                     process.kill()
                 raise RenderError("Экспорт остановлен пользователем.")
             threading.Event().wait(0.2)
-        stderr = process.stderr.read() if process.stderr else ""
         if process.returncode != 0:
-            raise RenderError(f"FFmpeg завершился с ошибкой: {stderr[-1500:]}")
+            raise RenderError(f"FFmpeg завершился с кодом ошибки {process.returncode}. Проверьте исходный файл и доступное место.")
         if not temporary.exists() or temporary.stat().st_size == 0:
             raise RenderError("FFmpeg не создал выходной файл.")
         temporary.replace(destination)
