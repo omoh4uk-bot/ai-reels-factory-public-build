@@ -1,8 +1,14 @@
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 import pytest
 
-from tools.verify_release_assets import verify
+_SPEC = spec_from_file_location(
+    "verify_release_assets", Path(__file__).parents[1] / "tools" / "verify_release_assets.py"
+)
+_MODULE = module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_MODULE)
+verify = _MODULE.verify
 
 
 def _make_bundle(root: Path) -> None:
