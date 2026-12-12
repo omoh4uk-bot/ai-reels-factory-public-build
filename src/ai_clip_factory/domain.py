@@ -40,6 +40,7 @@ class Project:
     whisper_model: str = "base"
     qwen_model: str = "qwen2.5-1.5b-instruct"
     quality: str = "Высокое"
+    last_opened_at: str = ""
     last_operation: str = "Создан"
 
     def to_dict(self) -> dict:
