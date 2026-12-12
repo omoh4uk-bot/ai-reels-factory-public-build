@@ -79,7 +79,7 @@ class QwenSemanticEngine:
         "qwen2.5-3b-instruct": "qwen2.5-3b-instruct.gguf",
     }
 
-    def __init__(self, model_path: Path, context_size: int = 4096):
+    def __init__(self, model_path: Path, context_size: int = 8192):
         self.model_path = Path(model_path)
         self.context_size = context_size
         self._llm = None
