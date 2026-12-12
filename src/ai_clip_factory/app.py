@@ -23,6 +23,7 @@ from ai_clip_factory.domain import ClipCandidate
 from ai_clip_factory.model_catalog import ModelCatalog, ModelEntry
 from ai_clip_factory.runtime import resource_path
 from ai_clip_factory.persistence import atomic_write_text
+from ai_clip_factory.export_checkpoint import export_fingerprint, load_or_create_checkpoint, mark_export_completed
 
 DEFAULT_ROOT = Path(r"D:\AI Clip Factory Projects")
 MIN_FREE_GB = 10
@@ -476,25 +477,51 @@ class MainWindow(QMainWindow):
         except OSError: pass
         source=Path(p.source_video); quality=self.quality_combo.currentText(); folder=p.folder/"Clips"
         self._task_kind="export"; self._task_total_duration=float(len(selected))
+        checkpoint_file=p.folder/"Settings"/"export_checkpoint.json"
+        candidate_data=[
+            {"id":c.id,"title":c.title,"start":c.start,"end":c.end}
+            for c in selected
+        ]
+        try:
+            fingerprint=export_fingerprint(source,quality,candidate_data)
+            checkpoint=load_or_create_checkpoint(checkpoint_file,fingerprint,candidate_data,folder)
+        except (OSError,ValueError,TypeError) as exc:
+            QMessageBox.warning(self,"Не удалось подготовить экспорт",str(exc)); return
         def task(cancel,progress):
             done=[]
-            for i,c in enumerate(selected,1):
+            for i,candidate in enumerate(selected,1):
                 if cancel.is_set(): break
-                name="".join(ch if ch not in '<>:"/\\\\|?*' else "_" for ch in (c.title.strip() or "Фрагмент"))[:70].strip(" .") or "Фрагмент"
+                entry=checkpoint["items"][candidate.id]
+                destination=folder/entry["filename"]
+                if destination.is_file() and destination.stat().st_size>0:
+                    if not entry.get("completed"):
+                        mark_export_completed(checkpoint_file,checkpoint,candidate.id)
+                    done.append(str(destination))
+                    progress(f"Пропущен готовый фрагмент {i} из {len(selected)}")
+                    continue
                 progress(f"Создание фрагмента {i} из {len(selected)}…")
-                filename=f"{name}.mp4"; suffix=1
-                while (folder/filename).exists():
-                    filename=f"{name}_{suffix:02d}.mp4"; suffix+=1
-                out=export_clip(source,folder/filename,c.start,c.end,quality,cancel=cancel)
+                out=export_clip(source,destination,candidate.start,candidate.end,quality,cancel=cancel)
+                mark_export_completed(checkpoint_file,checkpoint,candidate.id)
                 done.append(str(out))
                 progress(f"Создан фрагмент {i} из {len(selected)}")
-            return done
+            return {"files":done,"stopped":cancel.is_set(),"total":len(selected)}
         self._run_task(task,self._export_done)
 
-    def _export_done(self,files):
+    def _export_done(self,result):
         p=self.current_project
-        if p: p.last_operation=f"Создано файлов: {len(files)}"; self.store.save(p); self._log_event(p.last_operation)
-        self.status.setText(f"Готово. Создано MP4: {len(files)}"); self._refresh_projects()
+        files=result["files"]
+        if p:
+            if result["stopped"]:
+                p.last_operation=f"Экспорт остановлен · готово {len(files)} из {result['total']}"
+            else:
+                p.last_operation=f"Экспорт завершён · готово {len(files)} файлов"
+                (p.folder/"Settings"/"export_checkpoint.json").unlink(missing_ok=True)
+            self.store.save(p); self._log_event(p.last_operation)
+        if result["stopped"]:
+            self.status.setText(f"Остановлено. Готовых MP4: {len(files)} из {result['total']}. Повторный запуск продолжит экспорт.")
+        else:
+            self.status.setText(f"Готово. Создано MP4: {len(files)}")
+        self._refresh_projects()
 
     def _run_task(self,task,done):
         if self._busy():return
