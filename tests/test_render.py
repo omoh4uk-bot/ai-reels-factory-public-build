@@ -105,3 +105,43 @@ def test_export_rejects_output_with_changed_resolution(tmp_path, monkeypatch):
 
     assert not destination.exists()
     assert not list(tmp_path.glob(".*.partial.mp4"))
+
+
+def test_export_cancellation_removes_partial_file_and_preserves_source(tmp_path, monkeypatch):
+    import threading
+
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    destination = tmp_path / "clip.mp4"
+    cancel = threading.Event()
+    cancel.set()
+
+    class RunningProcess:
+        def __init__(self, command, **kwargs):
+            self.returncode = None
+            Path(command[-1]).write_bytes(b"partial")
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.returncode = -15
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+        def kill(self):
+            self.returncode = -9
+
+    monkeypatch.setattr(
+        render, "probe_video",
+        lambda path: VideoInfo(1080, 1920, 30, 60, "hevc", "aac", 48000, 2),
+    )
+    monkeypatch.setattr(render.subprocess, "Popen", RunningProcess)
+
+    with pytest.raises(render.RenderError, match="остановлен"):
+        render.export_clip(source, destination, 10, 25, cancel=cancel)
+
+    assert source.read_bytes() == b"source"
+    assert not destination.exists()
+    assert not list(tmp_path.glob(".*.partial.mp4"))
