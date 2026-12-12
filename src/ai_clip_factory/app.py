@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
     QPushButton, QVBoxLayout, QWidget, QTableWidget, QTableWidgetItem,
-    QHeaderView, QSlider, QSpinBox, QTextEdit, QProgressBar, QCheckBox,
+    QHeaderView, QSlider, QSpinBox, QTextEdit, QProgressBar, QCheckBox, QListWidgetItem,
 )
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -21,6 +21,8 @@ from ai_clip_factory.speech import WhisperEngine, SpeechError
 from ai_clip_factory.semantic import QwenSemanticEngine, AnalysisSettings, SemanticError
 from ai_clip_factory.render import export_clip, RenderError
 from ai_clip_factory.domain import ClipCandidate
+from ai_clip_factory.model_catalog import ModelCatalog, ModelEntry
+from ai_clip_factory.runtime import resource_path
 
 DEFAULT_ROOT = Path(r"D:\AI Clip Factory Projects")
 MIN_FREE_GB = 10
@@ -34,6 +36,77 @@ class NewProjectDialog(QDialog):
         buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject); layout.addRow(buttons)
     @property
     def project_name(self): return self.name_edit.text().strip()
+
+class ModelManagerDialog(QDialog):
+    def __init__(self, catalog: ModelCatalog, active_path: Path | None, parent=None):
+        super().__init__(parent)
+        self.catalog=catalog; self.selected_path=active_path
+        self.setWindowTitle("Установленные модели Qwen")
+        self.resize(620,420)
+        self.model_list=QListWidget()
+        self.add_button=QPushButton("Добавить модель с диска")
+        self.remove_button=QPushButton("Удалить добавленную")
+        self.use_button=QPushButton("Использовать выбранную")
+        self.cancel_button=QPushButton("Закрыть")
+        self.add_button.clicked.connect(self._add)
+        self.remove_button.clicked.connect(self._remove)
+        self.use_button.clicked.connect(self._use)
+        self.cancel_button.clicked.connect(self.reject)
+        row=QHBoxLayout(); row.addWidget(self.add_button); row.addWidget(self.remove_button)
+        row.addWidget(self.use_button); row.addWidget(self.cancel_button)
+        layout=QVBoxLayout(self); layout.addWidget(self.model_list); layout.addLayout(row)
+        self._refresh()
+
+    def _refresh(self):
+        self.model_list.clear()
+        for entry in self.catalog.qwen_models():
+            marker="Встроенная" if entry.built_in else "Добавлена пользователем"
+            item=QListWidgetItem(f"{entry.name} — {marker}")
+            item.setData(Qt.ItemDataRole.UserRole,str(entry.path))
+            item.setData(Qt.ItemDataRole.UserRole+1,entry.built_in)
+            self.model_list.addItem(item)
+            if self.selected_path and Path(self.selected_path)==entry.path:
+                self.model_list.setCurrentItem(item)
+
+    def _selected_entry(self):
+        item=self.model_list.currentItem()
+        if not item:return None
+        path=Path(item.data(Qt.ItemDataRole.UserRole))
+        return next((entry for entry in self.catalog.qwen_models() if entry.path==path),None)
+
+    def _add(self):
+        path,_=QFileDialog.getOpenFileName(self,"Добавить локальную модель Qwen","","Модель GGUF (*.gguf)")
+        if not path:return
+        try:
+            entry=self.catalog.add_qwen_model(Path(path))
+            self._refresh()
+            for i in range(self.model_list.count()):
+                item=self.model_list.item(i)
+                if Path(item.data(Qt.ItemDataRole.UserRole))==entry.path:
+                    self.model_list.setCurrentItem(item); break
+        except (OSError,ValueError) as exc:
+            QMessageBox.warning(self,"Модель не добавлена",str(exc))
+
+    def _remove(self):
+        entry=self._selected_entry()
+        if not entry:return
+        if entry.built_in:
+            QMessageBox.information(self,"Встроенная модель","Встроенные модели защищены от удаления.")
+            return
+        answer=QMessageBox.question(self,"Удалить модель",f"Удалить добавленную модель «{entry.name}»?",
+            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)
+        if answer==QMessageBox.StandardButton.Yes:
+            try:self.catalog.remove_custom_model(entry); self._refresh()
+            except (OSError,ValueError) as exc:QMessageBox.warning(self,"Не удалось удалить модель",str(exc))
+
+    def _use(self):
+        entry=self._selected_entry()
+        if not entry:
+            QMessageBox.information(self,"Модель не выбрана","Добавьте или выберите установленную модель.")
+            return
+        self.selected_path=entry.path
+        self.accept()
+
 
 class TaskWorker(QThread):
     progress=Signal(str); completed=Signal(object); failed=Signal(str)
@@ -52,8 +125,13 @@ class MainWindow(QMainWindow):
         self.current_project=None; self.worker=None; self._updating=False
         self.model_settings_path=self.root/"app_settings.json"
         self.app_settings=self._load_app_settings()
+        self.user_models_root=Path.home()/"AppData"/"Local"/"AI Clip Factory"/"Models"
+        self.model_catalog=ModelCatalog(resource_path("models"),self.user_models_root)
         self.qwen_path=Path(self.app_settings["qwen_path"]) if self.app_settings.get("qwen_path") else None
-        self.whisper_root=Path(self.app_settings.get("whisper_root",str(self.root/"Models"/"Whisper")))
+        if not self.qwen_path or not self.qwen_path.is_file():
+            bundled=self.model_catalog.qwen_models()
+            self.qwen_path=bundled[0].path if bundled else None
+        self.whisper_root=Path(self.app_settings.get("whisper_root",str(resource_path("models/whisper"))))
         self.project_list=QListWidget(); self.project_list.currentRowChanged.connect(self._select_project)
         self.source_label=QLabel("Исходное видео не выбрано"); self.source_label.setWordWrap(True)
         self.status=QLabel("Создайте проект или выберите существующий.")
@@ -88,7 +166,7 @@ class MainWindow(QMainWindow):
         self.cut_button=QPushButton("Нарезать выбранные"); self.cut_button.clicked.connect(self._start_export); self.cut_button.setEnabled(False)
         self.select_all_button=QPushButton("Выбрать все"); self.select_all_button.clicked.connect(lambda:self._select_all(True))
         self.clear_selection_button=QPushButton("Снять выделение"); self.clear_selection_button.clicked.connect(lambda:self._select_all(False))
-        self.qwen_button=QPushButton("Выбрать модель Qwen (.gguf)"); self.qwen_button.clicked.connect(self._choose_qwen)
+        self.qwen_button=QPushButton("Модели Qwen…"); self.qwen_button.clicked.connect(self._choose_qwen)
         self.whisper_folder_button=QPushButton("Папка моделей Whisper"); self.whisper_folder_button.clicked.connect(self._choose_whisper_folder)
         if self.qwen_path: self.qwen_button.setText(self.qwen_path.name)
         self.whisper_combo=QComboBox(); self.whisper_combo.addItems(["tiny","base","small"]); self.whisper_combo.setCurrentText("base")
@@ -235,9 +313,11 @@ class MainWindow(QMainWindow):
             self.status.setText(f"Папка Whisper: {self.whisper_root}")
 
     def _choose_qwen(self):
-        path,_=QFileDialog.getOpenFileName(self,"Выберите локальную модель Qwen","", "Модель GGUF (*.gguf)")
-        if path:
-            self.qwen_path=Path(path); self._save_app_settings(); self.qwen_button.setText(self.qwen_path.name)
+        dialog=ModelManagerDialog(self.model_catalog,self.qwen_path,self)
+        if dialog.exec()==QDialog.DialogCode.Accepted and dialog.selected_path:
+            self.qwen_path=dialog.selected_path
+            self._save_app_settings()
+            self.qwen_button.setText(self.qwen_path.name)
 
     def _start_analysis(self):
         p=self.current_project
