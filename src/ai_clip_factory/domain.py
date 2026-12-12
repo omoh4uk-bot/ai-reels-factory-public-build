@@ -39,6 +39,7 @@ class Project:
     profanity_mode: str = "allow"
     whisper_model: str = "base"
     qwen_model: str = "qwen2.5-1.5b-instruct"
+    quality: str = "Высокое"
     last_operation: str = "Создан"
 
     def to_dict(self) -> dict:
