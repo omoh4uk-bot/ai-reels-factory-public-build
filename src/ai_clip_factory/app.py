@@ -191,12 +191,28 @@ class MainWindow(QMainWindow):
     def _choose_root(self):
         default=DEFAULT_ROOT
         try:
+            if not default.exists():
+                QMessageBox.warning(
+                    self, "Папка проектов недоступна",
+                    f"Папка по умолчанию {default} недоступна. "
+                    "Выберите папку вручную. Приложение не будет менять путь автоматически."
+                )
+                path=QFileDialog.getExistingDirectory(self,"Выберите папку проектов",str(Path.home()))
+                if not path:
+                    QMessageBox.critical(self,"Нельзя продолжить","Вы не выбрали папку для проектов. Приложение будет закрыто.")
+                    raise SystemExit(1)
+                return Path(path)
             default.mkdir(parents=True,exist_ok=True)
             return default
-        except OSError:
+        except OSError as exc:
+            QMessageBox.warning(
+                self, "Папка проектов недоступна",
+                f"Не удалось использовать {default}: {exc}. Выберите другую папку вручную."
+            )
             path=QFileDialog.getExistingDirectory(self,"Выберите папку проектов",str(Path.home()))
-            if path: return Path(path)
-            fallback=Path.home()/"AI Clip Factory Projects"; fallback.mkdir(parents=True,exist_ok=True); return fallback
+            if not path:
+                raise SystemExit(1)
+            return Path(path)
 
     def _load_app_settings(self):
         try: return json.loads(self.model_settings_path.read_text(encoding="utf-8"))
@@ -350,14 +366,31 @@ class MainWindow(QMainWindow):
             user_instruction=self.instruction.toPlainText())
         source=Path(p.source_video); whisper_dir=self.whisper_root; qwen=Path(self.qwen_path)
         def task(cancel,progress):
-            progress("Загрузка Whisper…")
-            engine=WhisperEngine(whisper_dir,model)
-            transcript=engine.transcribe(source,cancel,progress)
+            from ai_clip_factory.speech import TranscriptSegment
+            transcript_file=p.folder/"Settings"/"transcript.json"
+            transcript=[]
+            if transcript_file.is_file():
+                try:
+                    cached=json.loads(transcript_file.read_text(encoding="utf-8"))
+                    transcript=[TranscriptSegment(**item) for item in cached]
+                    progress("Использую сохранённую расшифровку…")
+                except (OSError,ValueError,TypeError,KeyError):
+                    transcript=[]
+            if not transcript:
+                progress("Загрузка Whisper…")
+                engine=WhisperEngine(whisper_dir,model)
+                transcript=engine.transcribe(source,cancel,progress)
+                if cancel.is_set(): raise RuntimeError("Операция остановлена.")
+                if not transcript: raise RuntimeError("Whisper не распознал речь или операция остановлена.")
+                transcript_file.parent.mkdir(parents=True,exist_ok=True)
+                transcript_file.write_text(
+                    json.dumps([{"start":x.start,"end":x.end,"text":x.text} for x in transcript],
+                               ensure_ascii=False,indent=2),encoding="utf-8"
+                )
             if cancel.is_set(): raise RuntimeError("Операция остановлена.")
-            if not transcript: raise RuntimeError("Whisper не распознал речь или операция остановлена.")
             progress("Загрузка Qwen и смысловой анализ…")
             candidates=QwenSemanticEngine(qwen).analyze(transcript,settings,cancel,progress)
-            return {"transcript":[{"start":s.start,"end":s.end,"text":s.text} for s in transcript],"candidates":candidates}
+            return {"transcript":[{"start":x.start,"end":x.end,"text":x.text} for x in transcript],"candidates":candidates}
         self._run_task(task,self._analysis_done)
 
     def _analysis_done(self,result):
