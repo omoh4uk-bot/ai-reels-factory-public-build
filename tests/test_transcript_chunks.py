@@ -31,3 +31,17 @@ def test_candidate_outside_chunk_is_rejected():
     chunk = [TranscriptSegment(10.0, 12.0, "фраза")]
     assert align_candidate_to_segments(30.0, 32.0, chunk) is None
     assert align_candidate_to_segments(9.0, 15.0, chunk) is None
+
+
+
+def test_candidate_uses_word_timestamps_when_available():
+    chunk = [
+        TranscriptSegment(
+            10.0, 14.0, "привет мир",
+            words=[
+                {"start": 10.2, "end": 11.0, "text": "привет"},
+                {"start": 11.1, "end": 12.0, "text": "мир"},
+            ],
+        )
+    ]
+    assert align_candidate_to_segments(10.8, 11.5, chunk) == (9.2, 13.0)
