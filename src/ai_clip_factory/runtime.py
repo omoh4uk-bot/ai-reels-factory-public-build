@@ -16,7 +16,9 @@ def bundled_executable(name: str) -> str:
         roots.extend([project_root / "resources", project_root])
 
     relative_paths = (
+        Path("resources") / "ffmpeg" / "bin" / filename,
         Path("ffmpeg") / "bin" / filename,
+        Path("resources") / "ffmpeg" / filename,
         Path("ffmpeg") / filename,
         Path("bin") / filename,
         Path(filename),
@@ -38,4 +40,4 @@ def resource_path(relative: str | Path) -> Path:
     base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
     if not getattr(sys, "frozen", False):
         base = Path(__file__).resolve().parents[2]
-    return base / relative
+    return base / "resources" / relative
