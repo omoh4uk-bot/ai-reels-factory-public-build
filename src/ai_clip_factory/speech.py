@@ -30,13 +30,15 @@ class WhisperEngine:
     def load(self):
         if self._model is not None:
             return self._model
+        model_path = self.model_dir / self.model_name
+        if not model_path.is_dir():
+            raise SpeechError(f"Локальная модель Whisper не установлена: {model_path}")
         try:
             from faster_whisper import WhisperModel
             self._model = WhisperModel(
-                self.model_name,
+                str(model_path),
                 device="cpu",
                 compute_type="int8",
-                download_root=str(self.model_dir),
             )
         except Exception as exc:
             raise SpeechError(
