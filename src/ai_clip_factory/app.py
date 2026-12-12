@@ -458,22 +458,22 @@ class MainWindow(QMainWindow):
     def _handle_progress(self,message):
         percent=0
         if self._task_kind=="analysis":
-            match=re.search(r"Распознано до (\\d+(?:\\.\\d+)?) сек",message)
+            match=re.search(r"Распознано до (\d+(?:\.\d+)?) сек",message)
             if match and self._task_total_duration>0:
                 percent=min(70,int(float(match.group(1))/self._task_total_duration*70))
-            match=re.search(r"часть (\\d+) из (\\d+)",message)
+            match=re.search(r"часть (\d+) из (\d+)",message)
             if match:
                 current,total=map(int,match.groups())
                 percent=70+int(current/max(1,total)*30)
             if message.startswith("Использую сохранённую расшифровку") or message.startswith("Загрузка Qwen"):
                 percent=max(percent,70)
         elif self._task_kind=="export":
-            match=re.search(r"Создан фрагмент (\\d+) из (\\d+)",message)
+            match=re.search(r"Создан фрагмент (\d+) из (\d+)",message)
             if match:
                 current,total=map(int,match.groups())
                 percent=int(current/max(1,total)*100)
             else:
-                match=re.search(r"Создание фрагмента (\\d+) из (\\d+)",message)
+                match=re.search(r"Создание фрагмента (\d+) из (\d+)",message)
                 if match:
                     current,total=map(int,match.groups())
                     percent=int((current-1)/max(1,total)*100)
