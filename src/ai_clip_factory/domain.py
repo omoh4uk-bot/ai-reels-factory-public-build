@@ -50,6 +50,7 @@ class Project:
     @classmethod
     def from_dict(cls, value: dict) -> "Project":
         data = dict(value)
+        data.pop("updated_at", None)
         data["folder"] = Path(data["folder"])
         data["source_video"] = Path(data["source_video"]) if data.get("source_video") else None
         data["candidates"] = [ClipCandidate.from_dict(x) for x in data.get("candidates", [])]
