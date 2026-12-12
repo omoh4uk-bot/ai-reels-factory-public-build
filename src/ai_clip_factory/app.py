@@ -1,6 +1,6 @@
 """Russian-language desktop UI for AI Clip Factory v1.2."""
 from __future__ import annotations
-import json, re, shutil, sys, threading, time
+import json, os, re, shutil, sys, threading, time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal, QUrl, QTimer
