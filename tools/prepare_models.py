@@ -41,7 +41,7 @@ def prepare_models(destination: Path) -> None:
         snapshot_download(
             repo_id=repo_id,
             local_dir=str(target),
-            allow_patterns=["config.json", "model.bin", "tokenizer.json", "vocabulary.txt", "README.md", "LICENSE*", "NOTICE*"],
+            allow_patterns=["config.json", "model.bin", "tokenizer.json", "vocabulary.txt", "README.md", "LICENSE*", "COPYING*", "NOTICE*"],
         )
 
     for repo_id, (source_name, target_name) in QWEN_MODELS.items():
