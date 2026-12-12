@@ -262,8 +262,6 @@ start/end — глобальные секунды исходного видео,
                 if progress:
                     progress(f"Анализ смысловых фрагментов: часть {index} из {len(chunks)}")
             result = sorted(candidates, key=lambda c: c.start)
-            if completed_chunks == len(chunks) and checkpoint_path is not None and not (cancel is not None and cancel.is_set()):
-                Path(checkpoint_path).unlink(missing_ok=True)
             return result
         except SemanticError:
             raise
