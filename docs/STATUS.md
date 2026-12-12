@@ -15,6 +15,7 @@
 - Existing export files are not overwritten; output names and in-progress temporary files are unique.
 - Export plans and per-clip completion states are atomically checkpointed; interrupted exports resume without re-rendering completed clips.
 - Project manifests, app settings, transcript checkpoints, Qwen chunk checkpoints and export checkpoints use flushed atomic replacement to reduce corruption after interruption.
+- The “delete project but keep videos” operation stages and verifies the complete copy before removing project data; copy failure leaves the original project untouched.
 - Disk-space warnings, project folder / clips folder opening, safe project deletion choices.
 - Event log file for analysis and export operations.
 - Analysis/export progress percentage with a rough ETA, plus optional sound notifications.
