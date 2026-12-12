@@ -82,7 +82,8 @@ class MainWindow(QMainWindow):
         self.select_all_button=QPushButton("Выбрать все"); self.select_all_button.clicked.connect(lambda:self._select_all(True))
         self.clear_selection_button=QPushButton("Снять выделение"); self.clear_selection_button.clicked.connect(lambda:self._select_all(False))
         self.qwen_button=QPushButton("Выбрать модель Qwen (.gguf)"); self.qwen_button.clicked.connect(self._choose_qwen)
-        self.whisper_folder_button=QPushButton("Папка моделей Whisper"); self.whisper_folder_button.clicked.connect(self._choose_whisper_folder)\n        if self.qwen_path: self.qwen_button.setText(self.qwen_path.name)
+        self.whisper_folder_button=QPushButton("Папка моделей Whisper"); self.whisper_folder_button.clicked.connect(self._choose_whisper_folder)
+        if self.qwen_path: self.qwen_button.setText(self.qwen_path.name)
         self.whisper_combo=QComboBox(); self.whisper_combo.addItems(["tiny","base","small"]); self.whisper_combo.setCurrentText("base")
         self.quality_combo=QComboBox(); self.quality_combo.addItems(["Высокое","Максимальное","Баланс размера и качества"])
         self.strict_combo=QComboBox(); self.strict_combo.addItems(["Мягкая","Сбалансированная","Строгая"]); self.strict_combo.setCurrentIndex(1)
@@ -333,7 +334,7 @@ class MainWindow(QMainWindow):
         log_path = self.current_project.folder / "Logs" / "events.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open("a", encoding="utf-8") as stream:
-            stream.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')}  {message}\\n")
+            stream.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')}  {message}\n")
 
     def _open_clips_folder(self):
         if self.current_project:
@@ -367,9 +368,9 @@ class MainWindow(QMainWindow):
             clips = project.folder / "Clips"
             if clips.exists():
                 saved.extend(f"Фрагмент: {p.name}" for p in clips.glob("*.mp4"))
-            summary = "\\n".join(saved) if saved else "Видеофайлы не найдены."
+            summary = "\n".join(saved) if saved else "Видеофайлы не найдены."
             answer = QMessageBox.question(self, "Подтвердите сохранение видео",
-                f"Видео будут перенесены в:\\n{target}\\n\\n{summary}\\n\\nПродолжить?",
+                f"Видео будут перенесены в:\n{target}\n\n{summary}\n\nПродолжить?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 return
@@ -382,7 +383,7 @@ class MainWindow(QMainWindow):
             shutil.rmtree(project.folder)
         elif choice == erase:
             answer = QMessageBox.warning(self, "Необратимое удаление",
-                f"Будут безвозвратно удалены исходник, все фрагменты и данные проекта:\\n{project.folder}\\n\\nЭто действие нельзя отменить. Удалить всё?",
+                f"Будут безвозвратно удалены исходник, все фрагменты и данные проекта:\n{project.folder}\n\nЭто действие нельзя отменить. Удалить всё?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
