@@ -504,6 +504,7 @@ class MainWindow(QMainWindow):
                     if cancel.is_set():
                         break
                     raise
+                checkpoint["items"][candidate.id]["filename"]=out.name
                 mark_export_completed(checkpoint_file,checkpoint,candidate.id)
                 done.append(str(out))
                 progress(f"Создан фрагмент {i} из {len(selected)}")
