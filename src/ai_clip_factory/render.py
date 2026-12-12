@@ -86,6 +86,16 @@ def export_clip(
         expected_duration = end - start
         if output_info.video_codec != "h264" or output_info.duration <= 0:
             raise RenderError("Проверка выходного MP4 не пройдена: отсутствует корректная дорожка H.264.")
+        if (output_info.width, output_info.height) != (info.width, info.height):
+            raise RenderError("Разрешение выходного MP4 отличается от исходного видео.")
+        if info.fps > 0 and abs(output_info.fps - info.fps) > max(0.1, info.fps * 0.01):
+            raise RenderError("Частота кадров выходного MP4 отличается от исходного видео.")
+        if info.audio_codec and not output_info.audio_codec:
+            raise RenderError("В выходном MP4 отсутствует исходная аудиодорожка.")
+        if info.audio_sample_rate and output_info.audio_sample_rate != info.audio_sample_rate:
+            raise RenderError("Частота дискретизации звука не сохранена.")
+        if info.audio_channels and output_info.audio_channels != info.audio_channels:
+            raise RenderError("Количество аудиоканалов не сохранено.")
         if abs(output_info.duration - expected_duration) > max(2.0, expected_duration * 0.05):
             raise RenderError("Длительность выходного MP4 не совпадает с заданным фрагментом.")
         temporary.replace(destination)
