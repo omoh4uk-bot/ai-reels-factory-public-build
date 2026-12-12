@@ -295,6 +295,7 @@ class MainWindow(QMainWindow):
             self.profanity_combo.setCurrentIndex(0 if p.profanity_mode=="allow" else 1)
             self.quality_combo.setCurrentText(p.quality)
             self.instruction.setPlainText(p.user_instruction)
+        self.whisper_combo.setEnabled(bool(p) and not (p.folder/"Settings"/"transcript.json").is_file())
         self._updating=False
         self.source_label.setText(str(p.source_video) if p and p.source_video else "Исходное видео не выбрано")
         self._set_enabled(not self._busy())
@@ -331,7 +332,14 @@ class MainWindow(QMainWindow):
         if not path:return
         try:
             info=probe_video(Path(path)); validate_source(info)
-            self.current_project.source_video=self.store.import_source(self.current_project,Path(path))
+            old_source=self.current_project.source_video
+            new_source=self.store.import_source(self.current_project,Path(path))
+            if old_source and Path(old_source)!=new_source:
+                transcript_file=self.current_project.folder/"Settings"/"transcript.json"
+                transcript_file.unlink(missing_ok=True)
+                self.current_project.candidates=[]
+                self.current_project.last_operation="Исходное видео заменено"
+            self.current_project.source_video=new_source
             self.store.save(self.current_project); self._update_workspace()
             self.status.setText(f"Видео добавлено: {info.width}×{info.height}, {info.fps:.2f} FPS, {info.duration/60:.1f} мин.")
         except (MediaError,OSError) as e: QMessageBox.warning(self,"Видео не добавлено",str(e))
