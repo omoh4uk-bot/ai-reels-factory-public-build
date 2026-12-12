@@ -30,3 +30,12 @@ def bundled_executable(name: str) -> str:
     if not getattr(sys, "frozen", False):
         return shutil.which(name) or name
     raise FileNotFoundError(f"В комплекте приложения отсутствует {filename}. Переустановите AI Clip Factory.")
+
+
+
+def resource_path(relative: str | Path) -> Path:
+    """Resolve read-only assets shipped with the app or available in a source checkout."""
+    base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    if not getattr(sys, "frozen", False):
+        base = Path(__file__).resolve().parents[2]
+    return base / relative
