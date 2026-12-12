@@ -461,7 +461,8 @@ class MainWindow(QMainWindow):
         p.candidates=result["candidates"]; p.last_operation=f"Анализ завершён · {len(p.candidates)} кандидатов"
         atomic_write_text(p.folder/"Settings"/"transcript.json",json.dumps(result["transcript"],ensure_ascii=False,indent=2))
         self.store.save(p)
-        (p.folder/"Settings"/"analysis_checkpoint.json").unlink(missing_ok=True)\n        self._log_event(p.last_operation); self._load_candidates(); self.status.setText(p.last_operation); self._refresh_projects()
+        (p.folder/"Settings"/"analysis_checkpoint.json").unlink(missing_ok=True)
+        self._log_event(p.last_operation); self._load_candidates(); self.status.setText(p.last_operation); self._refresh_projects()
 
     def _start_export(self):
         p=self.current_project
