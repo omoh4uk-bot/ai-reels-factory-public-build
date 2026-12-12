@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from ai_clip_factory.media import MediaError, probe_video
 from ai_clip_factory.persistence import atomic_write_text
 
 
@@ -28,9 +29,10 @@ def load_or_create_checkpoint(
     clips_folder: Path,
 ) -> dict:
     path = Path(path)
+    expected_ids = [x["id"] for x in candidates]
+    expected_specs = {x["id"]: {"start": x["start"], "end": x["end"]} for x in candidates}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        expected_ids = [x["id"] for x in candidates]
         items = data.get("items", {})
         valid_items = (
             isinstance(items, dict)
@@ -48,7 +50,7 @@ def load_or_create_checkpoint(
             data.get("version") == 2
             and data.get("fingerprint") == fingerprint
             and data.get("candidate_ids") == expected_ids
-            and data.get("candidate_specs") == {x["id"]: {"start": x["start"], "end": x["end"]} for x in candidates}
+            and data.get("candidate_specs") == expected_specs
             and valid_items
         ):
             return data
@@ -60,7 +62,10 @@ def load_or_create_checkpoint(
     items = {}
     reserved = set()
     for candidate in candidates:
-        title = "".join(ch if ch not in '<>:"/\\\\|?*' else "_" for ch in (candidate["title"].strip() or "Фрагмент"))
+        title = "".join(
+            ch if ch not in '<>:"/\\|?*' else "_"
+            for ch in (candidate["title"].strip() or "Фрагмент")
+        )
         stem = title[:70].strip(" .") or "Фрагмент"
         filename = f"{stem}.mp4"
         suffix = 1
@@ -71,9 +76,10 @@ def load_or_create_checkpoint(
         items[candidate["id"]] = {"filename": filename, "completed": False}
 
     data = {
-        "version": 1,
+        "version": 2,
         "fingerprint": fingerprint,
-        "candidate_ids": [x["id"] for x in candidates],
+        "candidate_ids": expected_ids,
+        "candidate_specs": expected_specs,
         "items": items,
     }
     atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2))
@@ -92,6 +98,16 @@ def export_output_is_ready(
     entry = checkpoint["items"][candidate_id]
     output = Path(clips_folder) / entry["filename"]
     if not output.is_file() or output.stat().st_size <= 0:
+        return False
+    try:
+        info = probe_video(output)
+    except (MediaError, OSError, ValueError):
+        return False
+    spec = checkpoint["candidate_specs"][candidate_id]
+    expected_duration = float(spec["end"]) - float(spec["start"])
+    if info.video_codec != "h264" or info.duration <= 0:
+        return False
+    if abs(info.duration - expected_duration) > max(2.0, expected_duration * 0.05):
         return False
     if not entry["completed"]:
         mark_export_completed(checkpoint_path, checkpoint, candidate_id)
