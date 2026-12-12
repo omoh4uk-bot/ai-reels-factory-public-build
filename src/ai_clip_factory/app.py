@@ -176,6 +176,9 @@ class MainWindow(QMainWindow):
         self.max_spin=QSpinBox(); self.max_spin.setRange(1,1800); self.max_spin.setValue(90)
         self.profanity_combo=QComboBox(); self.profanity_combo.addItems(["Разрешать","Не рекомендовать"])
         self.instruction=QTextEdit(); self.instruction.setPlaceholderText("Дополнительная инструкция для AI (необязательно)"); self.instruction.setMaximumHeight(80)
+        self.sound_notifications=QCheckBox("Звуковые уведомления")
+        self.sound_notifications.setChecked(bool(self.app_settings.get("sound_notifications",True)))
+        self.sound_notifications.toggled.connect(self._save_app_settings)
         self.settings_timer=QTimer(self); self.settings_timer.setSingleShot(True); self.settings_timer.setInterval(500)
         self.settings_timer.timeout.connect(self._save_project_settings)
         self.whisper_combo.currentTextChanged.connect(self._schedule_settings_save)
@@ -220,13 +223,14 @@ class MainWindow(QMainWindow):
     def _save_app_settings(self):
         self.root.mkdir(parents=True,exist_ok=True)
         self.model_settings_path.write_text(json.dumps({"qwen_path":str(self.qwen_path) if self.qwen_path else "",
-            "whisper_root":str(self.whisper_root)},ensure_ascii=False,indent=2),encoding="utf-8")
+            "whisper_root":str(self.whisper_root),
+            "sound_notifications":self.sound_notifications.isChecked()},ensure_ascii=False,indent=2),encoding="utf-8")
 
     def _build_layout(self):
         left=QVBoxLayout(); left.addWidget(QLabel("ПРОЕКТЫ")); left.addWidget(self.project_list,1)
         left.addWidget(self.create_button); left.addWidget(self.import_button); left.addWidget(self.rename_button); left.addWidget(self.open_folder_button); left.addWidget(self.open_clips_button); left.addWidget(self.delete_button)
         settings=QFormLayout(); settings.addRow("Whisper:",self.whisper_combo); settings.addRow("Модели Whisper:",self.whisper_folder_button); settings.addRow("Qwen:",self.qwen_button)
-        settings.addRow("Строгость:",self.strict_combo); settings.addRow("Мин. длительность:",self.min_spin); settings.addRow("Макс. длительность:",self.max_spin); settings.addRow("Ненормативная лексика:",self.profanity_combo)
+        settings.addRow("Строгость:",self.strict_combo); settings.addRow("Мин. длительность:",self.min_spin); settings.addRow("Макс. длительность:",self.max_spin); settings.addRow("Ненормативная лексика:",self.profanity_combo); settings.addRow("Уведомления:",self.sound_notifications)
         left.addLayout(settings); left.addWidget(self.instruction)
         center=QVBoxLayout(); center.addWidget(QLabel("РАБОЧАЯ ОБЛАСТЬ")); center.addWidget(self.source_label); center.addWidget(QLabel("КАНДИДАТЫ")); center.addWidget(self.table,2)
         row=QHBoxLayout(); row.addWidget(self.select_all_button); row.addWidget(self.clear_selection_button); row.addWidget(self.quality_combo); center.addLayout(row)
@@ -447,8 +451,8 @@ class MainWindow(QMainWindow):
         if self._busy():return
         self.worker=TaskWorker(task,self); self.worker.progress.connect(self._handle_progress)
         self._task_started_at=time.monotonic()
-        self.worker.completed.connect(lambda value:(done(value),self._task_finished()))
-        self.worker.failed.connect(lambda error:(QMessageBox.critical(self,"Ошибка операции",error),self._task_finished()))
+        self.worker.completed.connect(lambda value:(done(value),self._notify(),self._task_finished()))
+        self.worker.failed.connect(lambda error:(self._notify(),QMessageBox.critical(self,"Ошибка операции",error),self._task_finished()))
         self.progress.setVisible(True); self.progress.setRange(0,100); self.progress.setValue(0); self.stop_button.setEnabled(True)
         self.analyze_button.setEnabled(False); self.cut_button.setEnabled(False); self.import_button.setEnabled(False)
         self.project_list.setEnabled(False)
@@ -484,6 +488,10 @@ class MainWindow(QMainWindow):
             detail+=f" · осталось около {remaining//60} мин {remaining%60} сек"
         self.progress.setValue(percent)
         self.status.setText(detail)
+
+    def _notify(self):
+        if self.sound_notifications.isChecked():
+            QApplication.beep()
 
     def _task_finished(self):
         self.progress.setVisible(False); self.stop_button.setEnabled(False)
