@@ -1,291 +1,338 @@
-"""Russian-language desktop shell and analysis workflow."""
+"""Russian-language desktop UI for AI Clip Factory v1.2."""
 from __future__ import annotations
-
-import sys
+import json, shutil, sys, threading, time
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QThread, Signal, QUrl
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMainWindow,
-    QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
-    QWidget, QAbstractItemView,
+    QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
+    QPushButton, QVBoxLayout, QWidget, QTableWidget, QTableWidgetItem,
+    QHeaderView, QSlider, QSpinBox, QTextEdit, QProgressBar, QCheckBox,
 )
+from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
+from PySide6.QtMultimediaWidgets import QVideoWidget
 
-from ai_clip_factory.analysis_worker import AnalysisWorker
 from ai_clip_factory.media import MediaError, probe_video, validate_source
 from ai_clip_factory.project_store import ProjectStore
+from ai_clip_factory.speech import WhisperEngine, SpeechError
+from ai_clip_factory.semantic import QwenSemanticEngine, AnalysisSettings, SemanticError
+from ai_clip_factory.render import export_clip, RenderError
+from ai_clip_factory.domain import ClipCandidate
 
-DEFAULT_ROOT = Path(r"D:\AI Clip Factory Projects")
-MODELS_ROOT = Path.home() / "AppData" / "Local" / "AI Clip Factory" / "Models"
-
+DEFAULT_ROOT = Path(r"D:\\AI Clip Factory Projects")
+MIN_FREE_GB = 10
 
 class NewProjectDialog(QDialog):
     def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Новый проект")
-        self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("Название проекта")
-        layout = QFormLayout(self)
-        layout.addRow("Название:", self.name_edit)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addRow(buttons)
-
+        super().__init__(parent); self.setWindowTitle("Новый проект")
+        self.name_edit=QLineEdit(); self.name_edit.setPlaceholderText("Название проекта")
+        layout=QFormLayout(self); layout.addRow("Название:",self.name_edit)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject); layout.addRow(buttons)
     @property
-    def project_name(self) -> str:
-        return self.name_edit.text().strip()
+    def project_name(self): return self.name_edit.text().strip()
 
+class TaskWorker(QThread):
+    progress=Signal(str); completed=Signal(object); failed=Signal(str)
+    def __init__(self, task, parent=None):
+        super().__init__(parent); self.task=task; self.cancel_event=threading.Event()
+    def stop(self): self.cancel_event.set()
+    def run(self):
+        try: self.completed.emit(self.task(self.cancel_event, lambda s:self.progress.emit(s)))
+        except Exception as exc: self.failed.emit(str(exc))
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("AI Clip Factory")
-        self.resize(1360, 900)
-        self.store = ProjectStore(self._project_root())
-        self.current_project = None
-        self.analysis_worker = None
-        self._loading_table = False
+        self.setWindowTitle("AI Clip Factory"); self.resize(1450,900)
+        self.root=self._choose_root(); self.store=ProjectStore(self.root)
+        self.current_project=None; self.worker=None; self._updating=False
+        self.model_settings_path=self.root/"app_settings.json"
+        self.app_settings=self._load_app_settings()
+        self.qwen_path=Path(self.app_settings["qwen_path"]) if self.app_settings.get("qwen_path") else None
+        self.whisper_root=Path(self.app_settings.get("whisper_root",str(self.root/"Models"/"Whisper")))
+        self.project_list=QListWidget(); self.project_list.currentRowChanged.connect(self._select_project)
+        self.source_label=QLabel("Исходное видео не выбрано"); self.source_label.setWordWrap(True)
+        self.status=QLabel("Создайте проект или выберите существующий.")
+        self.progress=QProgressBar(); self.progress.setVisible(False)
+        self.table=QTableWidget(0,7); self.table.setHorizontalHeaderLabels(["Выбрать","Название","Начало, сек","Конец, сек","Длительность","Оценка AI","Рекомендация"])
+        self.table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(5,QHeaderView.ResizeMode.Stretch)
+        self.table.itemChanged.connect(self._candidate_changed)
+        self.video=QVideoWidget(); self.video.setMinimumSize(300,480)
+        self.player=QMediaPlayer(self); self.audio=QAudioOutput(self); self.player.setAudioOutput(self.audio); self.player.setVideoOutput(self.video)
+        self.player.positionChanged.connect(self._position_changed); self.player.durationChanged.connect(lambda d:self.timeline.setRange(0,max(0,d)))
+        self.timeline=QSlider(Qt.Orientation.Horizontal); self.timeline.setRange(0,0); self.timeline.sliderMoved.connect(self.player.setPosition)
+        self.time_label=QLabel("00:00 / 00:00")
+        self.play_button=QPushButton("▶ Воспроизвести"); self.play_button.clicked.connect(self._toggle_play)
+        self.back_button=QPushButton("− 1 кадр"); self.back_button.clicked.connect(lambda:self._step_frame(-1))
+        self.forward_button=QPushButton("+ 1 кадр"); self.forward_button.clicked.connect(lambda:self._step_frame(1))
+        self.create_button=QPushButton("Создать проект"); self.create_button.clicked.connect(self._create_project)
+        self.import_button=QPushButton("Добавить видео"); self.import_button.clicked.connect(self._import_video)
+        self.rename_button=QPushButton("Переименовать"); self.rename_button.clicked.connect(self._rename_project)
+        self.open_folder_button=QPushButton("Открыть папку"); self.open_folder_button.clicked.connect(self._open_project_folder)
+        self.analyze_button=QPushButton("Запустить анализ"); self.analyze_button.clicked.connect(self._start_analysis); self.analyze_button.setEnabled(False)
+        self.stop_button=QPushButton("Стоп"); self.stop_button.clicked.connect(self._stop_task); self.stop_button.setEnabled(False)
+        self.cut_button=QPushButton("Нарезать выбранные"); self.cut_button.clicked.connect(self._start_export); self.cut_button.setEnabled(False)
+        self.select_all_button=QPushButton("Выбрать все"); self.select_all_button.clicked.connect(lambda:self._select_all(True))
+        self.clear_selection_button=QPushButton("Снять выделение"); self.clear_selection_button.clicked.connect(lambda:self._select_all(False))
+        self.qwen_button=QPushButton("Выбрать модель Qwen (.gguf)"); self.qwen_button.clicked.connect(self._choose_qwen)
+        self.whisper_combo=QComboBox(); self.whisper_combo.addItems(["tiny","base","small"]); self.whisper_combo.setCurrentText("base")
+        self.quality_combo=QComboBox(); self.quality_combo.addItems(["Высокое","Максимальное","Баланс размера и качества"])
+        self.strict_combo=QComboBox(); self.strict_combo.addItems(["Мягкая","Сбалансированная","Строгая"]); self.strict_combo.setCurrentIndex(1)
+        self.min_spin=QSpinBox(); self.min_spin.setRange(1,600); self.min_spin.setValue(15)
+        self.max_spin=QSpinBox(); self.max_spin.setRange(1,1800); self.max_spin.setValue(90)
+        self.profanity_combo=QComboBox(); self.profanity_combo.addItems(["Разрешать","Не рекомендовать"])
+        self.instruction=QTextEdit(); self.instruction.setPlaceholderText("Дополнительная инструкция для AI (необязательно)"); self.instruction.setMaximumHeight(80)
+        self._build_layout(); self._refresh_projects(); self._set_enabled(False)
+        self._check_disk_space()
 
-        self.project_list = QListWidget()
-        self.project_list.currentRowChanged.connect(self._select_project)
-        self.status = QLabel("Создайте проект или выберите существующий.")
-        self.source_label = QLabel("Исходное видео не выбрано")
-        self.source_label.setWordWrap(True)
-
-        create_button = QPushButton("Создать проект")
-        create_button.clicked.connect(self._create_project)
-        import_button = QPushButton("Добавить видео")
-        import_button.clicked.connect(self._import_video)
-        self.analyze_button = QPushButton("Анализировать")
-        self.analyze_button.setEnabled(False)
-        self.analyze_button.clicked.connect(self._start_analysis)
-        self.stop_button = QPushButton("Стоп")
-        self.stop_button.setEnabled(False)
-        self.stop_button.clicked.connect(self._stop_analysis)
-        self.cut_button = QPushButton("Нарезать выбранные")
-        self.cut_button.setEnabled(False)
-
-        self.candidate_table = QTableWidget(0, 6)
-        self.candidate_table.setHorizontalHeaderLabels(
-            ["Выбрать", "Название", "Начало, сек", "Конец, сек", "Длительность", "Рекомендация"]
-        )
-        self.candidate_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.candidate_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.candidate_table.itemChanged.connect(self._candidate_changed)
-
-        left = QVBoxLayout()
-        left.addWidget(QLabel("ПРОЕКТЫ"))
-        left.addWidget(self.project_list, 1)
-        left.addWidget(create_button)
-        left.addWidget(import_button)
-
-        workspace = QVBoxLayout()
-        workspace.addWidget(QLabel("РАБОЧАЯ ОБЛАСТЬ"))
-        workspace.addWidget(self.source_label)
-        player_placeholder = QLabel("Вертикальный предпросмотр видео")
-        player_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        player_placeholder.setMinimumSize(300, 300)
-        player_placeholder.setMaximumHeight(380)
-        player_placeholder.setStyleSheet("background:#202020;color:#aaaaaa;border:1px solid #444;border-radius:8px;")
-        workspace.addWidget(player_placeholder)
-        workspace.addWidget(QLabel("НАЙДЕННЫЕ ФРАГМЕНТЫ"))
-        workspace.addWidget(self.candidate_table, 1)
-        actions = QHBoxLayout()
-        actions.addWidget(self.analyze_button)
-        actions.addWidget(self.stop_button)
-        actions.addWidget(self.cut_button)
-        workspace.addLayout(actions)
-        workspace.addWidget(self.status)
-
-        root = QHBoxLayout()
-        root.addLayout(left, 1)
-        root.addLayout(workspace, 4)
-        container = QWidget()
-        container.setLayout(root)
-        self.setCentralWidget(container)
-        self.setStyleSheet("""
-            QMainWindow,QWidget { background:#292929;color:#eeeeee;font-size:14px; }
-            QPushButton { background:#e6b800;color:#171717;padding:9px 14px;border:0;border-radius:5px;font-weight:600; }
-            QPushButton:disabled { background:#555555;color:#999999; }
-            QListWidget,QLineEdit,QTableWidget { background:#1d1d1d;border:1px solid #555;padding:5px; }
-            QHeaderView::section { background:#383838;padding:6px;border:0; }
-        """)
-        self._refresh_projects()
-
-    def _project_root(self) -> Path:
+    def _choose_root(self):
+        default=DEFAULT_ROOT
         try:
-            DEFAULT_ROOT.mkdir(parents=True, exist_ok=True)
-            return DEFAULT_ROOT
+            default.mkdir(parents=True,exist_ok=True)
+            return default
         except OSError:
-            QMessageBox.warning(
-                self, "Папка проектов",
-                "Папка D:\\AI Clip Factory Projects недоступна. Выберите другую папку."
-            )
-            chosen = QFileDialog.getExistingDirectory(self, "Папка проектов", str(Path.home()))
-            root = Path(chosen) if chosen else Path.home() / "AI Clip Factory Projects"
-            root.mkdir(parents=True, exist_ok=True)
-            return root
+            path=QFileDialog.getExistingDirectory(self,"Выберите папку проектов",str(Path.home()))
+            if path: return Path(path)
+            fallback=Path.home()/"AI Clip Factory Projects"; fallback.mkdir(parents=True,exist_ok=True); return fallback
+
+    def _load_app_settings(self):
+        try: return json.loads(self.model_settings_path.read_text(encoding="utf-8"))
+        except (OSError,ValueError,AttributeError): return {}
+    def _save_app_settings(self):
+        self.root.mkdir(parents=True,exist_ok=True)
+        self.model_settings_path.write_text(json.dumps({"qwen_path":str(self.qwen_path) if self.qwen_path else "",
+            "whisper_root":str(self.whisper_root)},ensure_ascii=False,indent=2),encoding="utf-8")
+
+    def _build_layout(self):
+        left=QVBoxLayout(); left.addWidget(QLabel("ПРОЕКТЫ")); left.addWidget(self.project_list,1)
+        left.addWidget(self.create_button); left.addWidget(self.import_button); left.addWidget(self.rename_button); left.addWidget(self.open_folder_button)
+        settings=QFormLayout(); settings.addRow("Whisper:",self.whisper_combo); settings.addRow("Qwen:",self.qwen_button)
+        settings.addRow("Строгость:",self.strict_combo); settings.addRow("Мин. длительность:",self.min_spin); settings.addRow("Макс. длительность:",self.max_spin); settings.addRow("Ненормативная лексика:",self.profanity_combo)
+        left.addLayout(settings); left.addWidget(self.instruction)
+        center=QVBoxLayout(); center.addWidget(QLabel("КАНДИДАТЫ")); center.addWidget(self.table,2)
+        row=QHBoxLayout(); row.addWidget(self.select_all_button); row.addWidget(self.clear_selection_button); row.addWidget(self.quality_combo); center.addLayout(row)
+        row=QHBoxLayout(); row.addWidget(self.analyze_button); row.addWidget(self.stop_button); row.addWidget(self.cut_button); center.addLayout(row)
+        center.addWidget(self.progress); center.addWidget(self.status)
+        preview=QVBoxLayout(); preview.addWidget(QLabel("ПРЕДПРОСМОТР")); preview.addWidget(self.video,1)
+        row=QHBoxLayout(); row.addWidget(self.back_button); row.addWidget(self.play_button); row.addWidget(self.forward_button); preview.addLayout(row)
+        preview.addWidget(self.timeline); preview.addWidget(self.time_label)
+        main=QHBoxLayout(); main.addLayout(left,1); main.addLayout(center,3); main.addLayout(preview,2)
+        container=QWidget(); container.setLayout(main); self.setCentralWidget(container)
+        self.setStyleSheet("""
+        QMainWindow,QWidget{background:#292929;color:#eee;font-size:13px}
+        QPushButton{background:#e6b800;color:#171717;padding:8px;border:0;border-radius:4px;font-weight:600}
+        QPushButton:disabled{background:#555;color:#999}
+        QListWidget,QLineEdit,QTextEdit,QTableWidget,QComboBox,QSpinBox{background:#1d1d1d;color:#eee;border:1px solid #555;padding:5px}
+        QHeaderView::section{background:#3a3a3a;color:#eee;padding:5px}
+        QProgressBar{border:1px solid #555;text-align:center} QProgressBar::chunk{background:#d9ad00}
+        """)
+
+    def _check_disk_space(self):
+        try:
+            free=shutil.disk_usage(self.root).free
+            if free < MIN_FREE_GB*1024**3:
+                QMessageBox.warning(self,"Мало места на диске",f"Свободно менее {MIN_FREE_GB} ГБ: {free/1024**3:.1f} ГБ. Выберите другую папку проектов или освободите место.")
+        except OSError: pass
 
     def _refresh_projects(self):
-        self.project_list.blockSignals(True)
-        self.project_list.clear()
-        projects = self.store.list_projects()
-        for project in projects:
-            self.project_list.addItem(project.name)
+        self.project_list.blockSignals(True); self.project_list.clear()
+        projects=self.store.list_projects()
+        for p in projects: self.project_list.addItem(f"{p.name}  ·  {p.last_operation}")
         self.project_list.blockSignals(False)
-        if projects:
-            self.project_list.setCurrentRow(0)
-        else:
-            self.current_project = None
-            self._update_workspace()
+        if projects: self.project_list.setCurrentRow(0)
+        else: self.current_project=None; self._update_workspace()
 
-    def _select_project(self, row: int):
-        projects = self.store.list_projects()
-        self.current_project = projects[row] if 0 <= row < len(projects) else None
+    def _select_project(self,row):
+        projects=self.store.list_projects(); self.current_project=projects[row] if 0<=row<len(projects) else None
         self._update_workspace()
 
-    def _update_workspace(self):
-        project = self.current_project
-        self.source_label.setText(
-            str(project.source_video) if project and project.source_video else "Исходное видео не выбрано"
-        )
-        self.analyze_button.setEnabled(bool(project and project.source_video) and not self._analysis_running())
-        self.cut_button.setEnabled(False)
-        self._populate_candidates()
-        self.status.setText(f"Проект: {project.name}" if project else "Создайте проект или выберите существующий.")
+    def _set_enabled(self,enabled):
+        self.analyze_button.setEnabled(enabled and bool(self.current_project and self.current_project.source_video))
+        self.import_button.setEnabled(not self._busy()); self.cut_button.setEnabled(enabled and bool(self.current_project and self.current_project.candidates))
+    def _busy(self): return self.worker is not None and self.worker.isRunning()
 
-    def _analysis_running(self) -> bool:
-        return self.analysis_worker is not None and self.analysis_worker.isRunning()
+    def _update_workspace(self):
+        p=self.current_project
+        self.source_label.setText(str(p.source_video) if p and p.source_video else "Исходное видео не выбрано")
+        self._set_enabled(not self._busy())
+        self._load_candidates()
+        self.status.setText(f"Проект: {p.name}" if p else "Создайте проект или выберите существующий.")
+        if p and p.source_video and Path(p.source_video).exists(): self.player.setSource(QUrl.fromLocalFile(str(p.source_video)))
 
     def _create_project(self):
-        dialog = NewProjectDialog(self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        try:
-            project = self.store.create(dialog.project_name)
-        except (OSError, ValueError) as exc:
-            QMessageBox.critical(self, "Не удалось создать проект", str(exc))
-            return
+        d=NewProjectDialog(self)
+        if d.exec()!=QDialog.DialogCode.Accepted:return
+        try: self.store.create(d.project_name)
+        except (OSError,ValueError) as e: QMessageBox.critical(self,"Ошибка",str(e)); return
         self._refresh_projects()
-        self.status.setText(f"Создан проект «{project.name}».")
 
     def _import_video(self):
         if not self.current_project:
-            QMessageBox.information(self, "Сначала создайте проект", "Выберите или создайте проект.")
-            return
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Выберите вертикальное видео", "",
-            "Видео (*.mp4 *.mov *.m4v *.mkv);;Все файлы (*.*)"
-        )
-        if not path:
-            return
+            QMessageBox.information(self,"Создайте проект","Сначала создайте или выберите проект."); return
+        path,_=QFileDialog.getOpenFileName(self,"Выберите вертикальное видео","","Видео (*.mp4 *.mov *.m4v *.mkv)")
+        if not path:return
         try:
-            info = probe_video(Path(path))
-            validate_source(info)
-            destination = self.store.import_source(self.current_project, Path(path))
-        except (MediaError, OSError) as exc:
-            QMessageBox.warning(self, "Видео не добавлено", str(exc))
-            return
-        self.current_project.source_video = destination
-        self._update_workspace()
-        self.status.setText(f"Видео добавлено: {info.width}×{info.height}, {info.fps:.2f} FPS.")
+            info=probe_video(Path(path)); validate_source(info)
+            self.current_project.source_video=self.store.import_source(self.current_project,Path(path))
+            self.store.save(self.current_project); self._update_workspace()
+            self.status.setText(f"Видео добавлено: {info.width}×{info.height}, {info.fps:.2f} FPS, {info.duration/60:.1f} мин.")
+        except (MediaError,OSError) as e: QMessageBox.warning(self,"Видео не добавлено",str(e))
+
+    def _choose_qwen(self):
+        path,_=QFileDialog.getOpenFileName(self,"Выберите локальную модель Qwen","", "Модель GGUF (*.gguf)")
+        if path:
+            self.qwen_path=Path(path); self._save_app_settings(); self.qwen_button.setText(self.qwen_path.name)
 
     def _start_analysis(self):
-        if not self.current_project or not self.current_project.source_video:
-            return
-        if self._analysis_running():
-            return
-        self.analysis_worker = AnalysisWorker(self.current_project, MODELS_ROOT, self)
-        self.analysis_worker.progress.connect(self.status.setText)
-        self.analysis_worker.completed.connect(self._analysis_completed)
-        self.analysis_worker.failed.connect(self._analysis_failed)
-        self.analysis_worker.stopped.connect(self._analysis_stopped)
-        self.analysis_worker.finished.connect(self._analysis_finished)
-        self.analyze_button.setEnabled(False)
-        self.stop_button.setEnabled(True)
-        self.status.setText("Подготовка локальных моделей…")
-        self.analysis_worker.start()
-
-    def _stop_analysis(self):
-        if self._analysis_running():
-            self.analysis_worker.stop()
-            self.status.setText("Останавливаю операцию…")
-
-    def _analysis_completed(self, candidates):
-        self.current_project.candidates = candidates
-        self.store.save(self.current_project)
-        self._populate_candidates()
-        self.status.setText(f"Анализ завершён. Найдено фрагментов: {len(candidates)}.")
-        QMessageBox.information(self, "Анализ завершён", f"Найдено фрагментов: {len(candidates)}.")
-
-    def _analysis_failed(self, message: str):
-        self.status.setText("Ошибка анализа.")
-        QMessageBox.critical(self, "Не удалось выполнить анализ", message)
-
-    def _analysis_stopped(self):
-        self.status.setText("Операция остановлена. Сохранённые данные проекта сохранены.")
-
-    def _analysis_finished(self):
-        self.stop_button.setEnabled(False)
-        self.analyze_button.setEnabled(bool(self.current_project and self.current_project.source_video))
-        self.analysis_worker = None
-
-    def _populate_candidates(self):
-        self._loading_table = True
-        self.candidate_table.setRowCount(0)
-        if self.current_project:
-            for candidate in self.current_project.candidates:
-                row = self.candidate_table.rowCount()
-                self.candidate_table.insertRow(row)
-                selected = QTableWidgetItem("")
-                selected.setFlags(selected.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                selected.setCheckState(Qt.CheckState.Checked if candidate.selected else Qt.CheckState.Unchecked)
-                self.candidate_table.setItem(row, 0, selected)
-                values = [
-                    candidate.title, f"{candidate.start:.2f}", f"{candidate.end:.2f}",
-                    f"{candidate.duration:.2f}", "Рекомендуется" if candidate.recommended else "",
-                ]
-                for column, value in enumerate(values, start=1):
-                    item = QTableWidgetItem(value)
-                    if column in (4, 5):
-                        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                    self.candidate_table.setItem(row, column, item)
-        self._loading_table = False
-        self.cut_button.setEnabled(bool(self.current_project and any(c.selected for c in self.current_project.candidates)))
-
-    def _candidate_changed(self, item: QTableWidgetItem):
-        if self._loading_table or not self.current_project:
-            return
-        row = item.row()
-        if row >= len(self.current_project.candidates):
-            return
-        candidate = self.current_project.candidates[row]
+        p=self.current_project
+        if not p or not p.source_video:return
+        if not self.qwen_path or not self.qwen_path.is_file():
+            QMessageBox.warning(self,"Не выбрана модель Qwen","Выберите локальный файл модели Qwen в формате GGUF."); return
         try:
-            if item.column() == 0:
-                candidate.selected = item.checkState() == Qt.CheckState.Checked
-            elif item.column() == 1:
-                candidate.title = item.text().strip() or "Фрагмент"
-            elif item.column() == 2:
-                candidate.start = max(0.0, float(item.text().replace(",", ".")))
-            elif item.column() == 3:
-                candidate.end = max(candidate.start, float(item.text().replace(",", ".")))
+            if shutil.disk_usage(p.folder).free < 2*1024**3:
+                QMessageBox.warning(self,"Недостаточно места","Для анализа необходимо освободить место на диске."); return
+        except OSError: pass
+        model=self.whisper_combo.currentText()
+        settings=AnalysisSettings(strictness={"Мягкая":"soft","Сбалансированная":"balanced","Строгая":"strict"}[self.strict_combo.currentText()],
+            min_duration=self.min_spin.value(),max_duration=self.max_spin.value(),
+            profanity_mode="allow" if self.profanity_combo.currentIndex()==0 else "discourage",
+            user_instruction=self.instruction.toPlainText())
+        source=Path(p.source_video); whisper_dir=self.whisper_root; qwen=Path(self.qwen_path)
+        def task(cancel,progress):
+            progress("Загрузка Whisper…")
+            engine=WhisperEngine(whisper_dir,model)
+            transcript=engine.transcribe(source,cancel,progress)
+            if cancel.is_set(): raise RuntimeError("Операция остановлена.")
+            if not transcript: raise RuntimeError("Whisper не распознал речь или операция остановлена.")
+            progress("Загрузка Qwen и смысловой анализ…")
+            candidates=QwenSemanticEngine(qwen).analyze(transcript,settings,cancel,progress)
+            return {"transcript":[{"start":s.start,"end":s.end,"text":s.text} for s in transcript],"candidates":candidates}
+        self._run_task(task,self._analysis_done)
+
+    def _analysis_done(self,result):
+        p=self.current_project
+        if not p:return
+        p.candidates=result["candidates"]; p.last_operation=f"Анализ завершён · {len(p.candidates)} кандидатов"
+        (p.folder/"Settings"/"transcript.json").write_text(json.dumps(result["transcript"],ensure_ascii=False,indent=2),encoding="utf-8")
+        self.store.save(p); self._load_candidates(); self.status.setText(p.last_operation); self._refresh_projects()
+
+    def _start_export(self):
+        p=self.current_project
+        if not p:return
+        selected=[c for c in p.candidates if c.selected]
+        if not selected:
+            QMessageBox.information(self,"Нет выбранных фрагментов","Отметьте фрагменты для нарезки."); return
+        try:
+            if shutil.disk_usage(p.folder).free < 1024**3:
+                QMessageBox.warning(self,"Недостаточно места","На диске менее 1 ГБ свободного места."); return
+        except OSError: pass
+        source=Path(p.source_video); quality=self.quality_combo.currentText(); folder=p.folder/"Clips"
+        def task(cancel,progress):
+            done=[]
+            for i,c in enumerate(selected,1):
+                if cancel.is_set(): break
+                name=f"{c.title.strip() or 'Фрагмент'}".replace("/","_").replace("\\","_")[:70]
+                progress(f"Создание фрагмента {i} из {len(selected)}…")
+                out=export_clip(source,folder/f"{name}.mp4",c.start,c.end,quality,cancel=cancel)
+                done.append(str(out))
+            return done
+        self._run_task(task,self._export_done)
+
+    def _export_done(self,files):
+        p=self.current_project
+        if p: p.last_operation=f"Создано файлов: {len(files)}"; self.store.save(p)
+        self.status.setText(f"Готово. Создано MP4: {len(files)}"); self._refresh_projects()
+
+    def _run_task(self,task,done):
+        if self._busy():return
+        self.worker=TaskWorker(task,self); self.worker.progress.connect(self.status.setText)
+        self.worker.completed.connect(lambda value:(done(value),self._task_finished()))
+        self.worker.failed.connect(lambda error:(QMessageBox.critical(self,"Ошибка операции",error),self._task_finished()))
+        self.progress.setVisible(True); self.progress.setRange(0,0); self.stop_button.setEnabled(True)
+        self.analyze_button.setEnabled(False); self.cut_button.setEnabled(False); self.import_button.setEnabled(False)
+        self.worker.start()
+
+    def _task_finished(self):
+        self.progress.setVisible(False); self.stop_button.setEnabled(False)
+        if self.worker: self.worker.wait(); self.worker.deleteLater(); self.worker=None
+        self._set_enabled(True)
+
+    def _stop_task(self):
+        if self.worker:self.worker.stop(); self.status.setText("Остановка…")
+
+    def _load_candidates(self):
+        self._updating=True; self.table.setRowCount(0)
+        p=self.current_project
+        if p:
+            for c in p.candidates:
+                row=self.table.rowCount(); self.table.insertRow(row)
+                check=QTableWidgetItem(); check.setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsUserCheckable); check.setCheckState(Qt.CheckState.Checked if c.selected else Qt.CheckState.Unchecked); check.setData(Qt.ItemDataRole.UserRole,c.id)
+                self.table.setItem(row,0,check)
+                self.table.setItem(row,1,QTableWidgetItem(c.title))
+                self.table.setItem(row,2,QTableWidgetItem(f"{c.start:.2f}"))
+                self.table.setItem(row,3,QTableWidgetItem(f"{c.end:.2f}"))
+                self.table.setItem(row,4,QTableWidgetItem(f"{c.duration:.1f}"))
+                self.table.setItem(row,5,QTableWidgetItem(c.explanation))
+                self.table.setItem(row,6,QTableWidgetItem("Рекомендуется" if c.recommended else ""))
+        self._updating=False
+        self.cut_button.setEnabled(bool(p and any(c.selected for c in p.candidates)) and not self._busy())
+
+    def _candidate_changed(self,item):
+        if self._updating or not self.current_project:return
+        row=item.row(); p=self.current_project
+        if row>=len(p.candidates):return
+        c=p.candidates[row]
+        try:
+            if item.column()==0:c.selected=item.checkState()==Qt.CheckState.Checked
+            elif item.column()==1:c.title=item.text().strip() or "Фрагмент"
+            elif item.column()==2:c.start=max(0,float(item.text()))
+            elif item.column()==3:c.end=max(c.start+0.1,float(item.text()))
+            if c.duration<self.min_spin.value() or c.duration>self.max_spin.value():
+                self.status.setText("Предупреждение: длительность фрагмента вне заданного диапазона.")
+            self.store.save(p)
         except ValueError:
-            self.status.setText("Проверьте введённые границы фрагмента.")
-            self._populate_candidates()
-            return
-        self.store.save(self.current_project)
-        self._populate_candidates()
+            QMessageBox.warning(self,"Неверное время","Введите время в секундах.")
+        self._updating=True
+        self.table.item(row,4).setText(f"{c.duration:.1f}")
+        self._updating=False
+        self.cut_button.setEnabled(any(x.selected for x in p.candidates))
 
+    def _select_all(self,value):
+        if not self.current_project:return
+        for c in self.current_project.candidates:c.selected=value
+        self.store.save(self.current_project); self._load_candidates()
 
-def main() -> int:
-    app = QApplication(sys.argv)
-    app.setApplicationName("AI Clip Factory")
-    window = MainWindow()
-    window.show()
-    return app.exec()
+    def _position_changed(self,pos):
+        if not self.timeline.isSliderDown():self.timeline.setValue(pos)
+        self.time_label.setText(f"{self._fmt(pos)} / {self._fmt(self.player.duration())}")
+    @staticmethod
+    def _fmt(ms):return f"{ms//60000:02d}:{(ms//1000)%60:02d}"
+    def _toggle_play(self):
+        if self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState:self.player.pause(); self.play_button.setText("▶ Воспроизвести")
+        else:self.player.play(); self.play_button.setText("Ⅱ Пауза")
+    def _step_frame(self,direction):
+        p=self.current_project
+        fps=30.0
+        if p and p.source_video:
+            try:fps=probe_video(Path(p.source_video)).fps or fps
+            except MediaError:pass
+        self.player.pause(); self.player.setPosition(max(0,self.player.position()+int(direction*1000/fps)))
+    def _rename_project(self):
+        if not self.current_project:return
+        from PySide6.QtWidgets import QInputDialog
+        name,ok=QInputDialog.getText(self,"Переименовать проект","Новое название:",text=self.current_project.name)
+        if ok and name.strip():
+            self.current_project.name=name.strip(); self.store.save(self.current_project); self._refresh_projects()
+    def _open_project_folder(self):
+        if self.current_project:
+            import os
+            os.startfile(str(self.current_project.folder))
 
+def main()->int:
+    app=QApplication(sys.argv); app.setApplicationName("AI Clip Factory")
+    window=MainWindow(); window.show(); return app.exec()
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__=="__main__": raise SystemExit(main())
