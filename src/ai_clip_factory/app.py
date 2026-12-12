@@ -519,8 +519,10 @@ class MainWindow(QMainWindow):
                 p.last_operation=f"Экспорт остановлен · готово {len(files)} из {result['total']}"
             else:
                 p.last_operation=f"Экспорт завершён · готово {len(files)} файлов"
+            self.store.save(p)
+            if not result["stopped"]:
                 (p.folder/"Settings"/"export_checkpoint.json").unlink(missing_ok=True)
-            self.store.save(p); self._log_event(p.last_operation)
+            self._log_event(p.last_operation)
         if result["stopped"]:
             self.status.setText(f"Остановлено. Готовых MP4: {len(files)} из {result['total']}. Повторный запуск продолжит экспорт.")
         else:
