@@ -67,7 +67,7 @@ def test_export_checkpoint_uses_distinct_names_for_duplicate_titles(tmp_path):
     assert len(set(names)) == 2
 
 
-def test_export_reconciles_atomic_output_created_before_checkpoint_update(tmp_path):
+def test_export_reconciles_atomic_output_created_before_checkpoint_update(tmp_path, monkeypatch):
     source = tmp_path / "source.mp4"
     source.write_bytes(b"source")
     clips = tmp_path / "Clips"
@@ -77,9 +77,31 @@ def test_export_reconciles_atomic_output_created_before_checkpoint_update(tmp_pa
     checkpoint = load_or_create_checkpoint(checkpoint_path, fingerprint, candidates, clips)
 
     # Simulate process termination after FFmpeg atomically renamed the completed file.
+    from ai_clip_factory import export_checkpoint
+    from ai_clip_factory.media import VideoInfo
+    monkeypatch.setattr(export_checkpoint, "probe_video", lambda path: VideoInfo(1080, 1920, 30, 19, "h264", "aac"))
     output = clips / checkpoint["items"]["clip-1"]["filename"]
     output.write_bytes(b"finished mp4")
 
     assert export_output_is_ready(checkpoint_path, checkpoint, "clip-1", clips)
     restored = load_or_create_checkpoint(checkpoint_path, fingerprint, candidates, clips)
     assert restored["items"]["clip-1"]["completed"] is True
+
+
+def test_export_does_not_mark_non_mp4_as_completed(tmp_path, monkeypatch):
+    from ai_clip_factory import export_checkpoint
+    from ai_clip_factory.media import MediaError
+
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    clips = tmp_path / "Clips"
+    checkpoint_path = tmp_path / "Settings" / "export_checkpoint.json"
+    candidates = _candidates()
+    fingerprint = export_fingerprint(source, "Высокое", candidates)
+    checkpoint = load_or_create_checkpoint(checkpoint_path, fingerprint, candidates, clips)
+    output = clips / checkpoint["items"]["clip-1"]["filename"]
+    output.write_bytes(b"not an mp4")
+    monkeypatch.setattr(export_checkpoint, "probe_video", lambda path: (_ for _ in ()).throw(MediaError("bad mp4")))
+
+    assert not export_output_is_ready(checkpoint_path, checkpoint, "clip-1", clips)
+    assert checkpoint["items"]["clip-1"]["completed"] is False
