@@ -125,12 +125,12 @@ class MainWindow(QMainWindow):
         self.model_settings_path=self.root/"app_settings.json"
         self.app_settings=self._load_app_settings()
         self.user_models_root=Path.home()/"AppData"/"Local"/"AI Clip Factory"/"Models"
-        self.model_catalog=ModelCatalog(resource_path("models"),self.user_models_root)
+        self.model_catalog=ModelCatalog(resource_path("resources/models"),self.user_models_root)
         self.qwen_path=Path(self.app_settings["qwen_path"]) if self.app_settings.get("qwen_path") else None
         if not self.qwen_path or not self.qwen_path.is_file():
             bundled=self.model_catalog.qwen_models()
             self.qwen_path=bundled[0].path if bundled else None
-        self.whisper_root=Path(self.app_settings.get("whisper_root",str(resource_path("models/whisper"))))
+        self.whisper_root=Path(self.app_settings.get("whisper_root",str(resource_path("resources/models/whisper"))))
         self.project_list=QListWidget(); self.project_list.currentRowChanged.connect(self._select_project)
         self.source_label=QLabel("Исходное видео не выбрано"); self.source_label.setWordWrap(True)
         self.status=QLabel("Создайте проект или выберите существующий.")
