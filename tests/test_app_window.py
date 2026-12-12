@@ -1,3 +1,4 @@
+import json
 import os
 import time
 
@@ -9,6 +10,7 @@ import ai_clip_factory.app as app_module
 
 def test_main_window_constructs_without_manual_setup(tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "DEFAULT_ROOT", tmp_path)
+    (tmp_path / "app_settings.json").write_text(json.dumps({"first_run_completed": True}), encoding="utf-8")
     application = QApplication.instance() or QApplication([])
     window = app_module.MainWindow()
     assert window.windowTitle() == "AI Clip Factory"
