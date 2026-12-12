@@ -245,7 +245,10 @@ class MainWindow(QMainWindow):
             source_count=1 if p.source_video and Path(p.source_video).is_file() else 0
             clips_dir=p.folder/"Clips"
             clip_count=len(list(clips_dir.glob("*.mp4"))) if clips_dir.exists() else 0
-            opened=datetime.fromtimestamp(p.folder.stat().st_mtime).strftime("%d.%m.%Y %H:%M")
+            try:
+                opened=datetime.fromisoformat(p.last_opened_at).astimezone().strftime("%d.%m.%Y %H:%M") if p.last_opened_at else datetime.fromtimestamp(p.folder.stat().st_mtime).strftime("%d.%m.%Y %H:%M")
+            except ValueError:
+                opened=datetime.fromtimestamp(p.folder.stat().st_mtime).strftime("%d.%m.%Y %H:%M")
             self.project_list.addItem(
                 f"{p.name}  ·  {opened}  ·  исходников: {source_count}  ·  готовых: {clip_count}  ·  {p.last_operation}"
             )
@@ -254,7 +257,11 @@ class MainWindow(QMainWindow):
         else: self.current_project=None; self._update_workspace()
 
     def _select_project(self,row):
+        from datetime import datetime
         projects=self.store.list_projects(); self.current_project=projects[row] if 0<=row<len(projects) else None
+        if self.current_project:
+            self.current_project.last_opened_at=datetime.now().astimezone().isoformat(timespec="seconds")
+            self.store.save(self.current_project)
         self._update_workspace()
 
     def _set_enabled(self,enabled):
