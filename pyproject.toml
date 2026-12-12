@@ -16,7 +16,7 @@ dependencies = [
 speech = ["faster-whisper>=1.0,<2"]
 semantic = ["llama-cpp-python>=0.2.80"]
 dev = ["pytest>=8", "pytest-qt>=4.4", "ruff>=0.5"]
-build = ["pyinstaller>=6.8", "huggingface_hub>=0.24"]
+build = ["pyinstaller>=6.8", "huggingface_hub>=0.24", "pip-licenses>=5"]
 
 [project.scripts]
 ai-clip-factory = "ai_clip_factory.app:main"
