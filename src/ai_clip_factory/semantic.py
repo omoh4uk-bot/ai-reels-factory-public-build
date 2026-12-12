@@ -53,6 +53,19 @@ def align_candidate_to_segments(
         return None
     if proposed_start > chunk[-1].end or proposed_end < chunk[0].start:
         return None
+    word_times = [
+        word
+        for segment in chunk
+        for word in segment.words
+        if word.get("start") is not None and word.get("end") is not None
+    ]
+    if word_times:
+        first_word = next((word for word in word_times if float(word["end"]) >= proposed_start), None)
+        last_word = next((word for word in reversed(word_times) if float(word["start"]) <= proposed_end), None)
+        if first_word is None or last_word is None or float(last_word["end"]) <= float(first_word["start"]):
+            return None
+        return max(0.0, float(first_word["start"]) - 1.0), float(last_word["end"]) + 1.0
+
     first = next((segment for segment in chunk if segment.end >= proposed_start), None)
     last = next((segment for segment in reversed(chunk) if segment.start <= proposed_end), None)
     if first is None or last is None or last.end <= first.start:
