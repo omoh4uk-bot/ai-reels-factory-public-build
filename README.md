@@ -28,3 +28,15 @@ Whisper model folders are selected in the application and must contain the local
 The application code uses local inference and does not send video, audio, transcripts or projects to cloud services. A complete offline installer still requires bundling and licensing review of FFmpeg, Python/Qt runtime, Whisper model assets and Qwen GGUF assets.
 
 The repository is a development build, not a release installer. Performance, codecs, cancellation/recovery and offline installation must still be verified on the target PC (Intel Core i5-3550, 16 GB RAM, NVIDIA GTX 560 Ti). The approved v1.2 specification is the acceptance baseline.
+
+## Windows release build (build machine only)
+
+Install Inno Setup 6, then run PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/build_windows.ps1
+```
+
+The script prepares FFmpeg/FFprobe and local Whisper/Qwen assets, builds a PyInstaller folder, and invokes Inno Setup. It downloads several gigabytes on the build machine. It does not make the installed application download models or media at runtime.
+
+A release must not be distributed until the exact FFmpeg build license, all package/model notices, installer contents, offline startup, codecs and target-PC performance have been reviewed and verified. The current repository is still a development build.
