@@ -11,6 +11,7 @@
 - Candidate list with selection, editable titles and start/end boundaries, recommendation and explanation.
 - Embedded video preview, play/pause, seeking, timeline zoom, frame stepping and Space/arrow shortcuts.
 - Separate selected-clip export to MP4 H.264/AAC, quality presets, audio sample-rate/channel preservation, temporary output and cancellation.
+- FFprobe validation of every rendered MP4 before it is committed to the Clips folder; recovered exports are re-validated before being skipped.
 - Existing export files are not overwritten; output names and in-progress temporary files are unique.
 - Export plans and per-clip completion states are atomically checkpointed; interrupted exports resume without re-rendering completed clips.
 - Project manifests, app settings, transcript checkpoints, Qwen chunk checkpoints and export checkpoints use flushed atomic replacement to reduce corruption after interruption.
@@ -29,7 +30,7 @@
 - Validate analysis/export resume behavior with long real-world media and injected process failures.
 - Full event-log viewer and detailed operation status.
 - Installer build and release pipeline.
-- Automated media fixtures for H.264/HEVC, output FPS and audio acceptance.
+- Run full real-media H.264/HEVC decode and export acceptance fixtures, including output FPS/audio and failure recovery.
 - Target-PC performance tests on Intel Core i5-3550 / 16 GB RAM / GTX 560 Ti.
 
 The repository contains a development build, not a release installer. The approved AI Clip Factory v1.2 specification remains the acceptance baseline. Do not treat model inference or offline installation as validated until target-machine tests pass.
