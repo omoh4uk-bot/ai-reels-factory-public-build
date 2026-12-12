@@ -1,7 +1,7 @@
 """Local Whisper transcription. Models are never switched automatically."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -11,6 +11,7 @@ class TranscriptSegment:
     start: float
     end: float
     text: str
+    words: list[dict] = field(default_factory=list)
 
 
 class SpeechError(RuntimeError):
@@ -62,7 +63,7 @@ class WhisperEngine:
                 task="transcribe",
                 beam_size=5,
                 vad_filter=False,
-                word_timestamps=False,
+                word_timestamps=True,
                 condition_on_previous_text=True,
             )
             output = []
@@ -71,7 +72,12 @@ class WhisperEngine:
                     break
                 text = segment.text.strip()
                 if text:
-                    output.append(TranscriptSegment(float(segment.start), float(segment.end), text))
+                    words = [
+                        {"start": float(word.start), "end": float(word.end), "text": word.word.strip()}
+                        for word in (segment.words or [])
+                        if word.start is not None and word.end is not None
+                    ]
+                    output.append(TranscriptSegment(float(segment.start), float(segment.end), text, words))
                     if progress:
                         progress(f"Распознано до {float(segment.end):.0f} сек.")
             return output
