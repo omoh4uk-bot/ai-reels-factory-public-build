@@ -131,7 +131,7 @@ class MainWindow(QMainWindow):
     def _build_layout(self):
         left=QVBoxLayout(); left.addWidget(QLabel("ПРОЕКТЫ")); left.addWidget(self.project_list,1)
         left.addWidget(self.create_button); left.addWidget(self.import_button); left.addWidget(self.rename_button); left.addWidget(self.open_folder_button); left.addWidget(self.open_clips_button); left.addWidget(self.delete_button)
-        settings=QFormLayout(); settings.addRow("Whisper:",self.whisper_combo); settings.addRow("Qwen:",self.qwen_button)
+        settings=QFormLayout(); settings.addRow("Whisper:",self.whisper_combo); settings.addRow("Модели Whisper:",self.whisper_folder_button); settings.addRow("Qwen:",self.qwen_button)
         settings.addRow("Строгость:",self.strict_combo); settings.addRow("Мин. длительность:",self.min_spin); settings.addRow("Макс. длительность:",self.max_spin); settings.addRow("Ненормативная лексика:",self.profanity_combo)
         left.addLayout(settings); left.addWidget(self.instruction)
         center=QVBoxLayout(); center.addWidget(QLabel("РАБОЧАЯ ОБЛАСТЬ")); center.addWidget(self.source_label); center.addWidget(QLabel("КАНДИДАТЫ")); center.addWidget(self.table,2)
