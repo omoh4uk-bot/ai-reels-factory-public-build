@@ -72,7 +72,7 @@ class MainWindow(QMainWindow):
         self.create_button=QPushButton("Создать проект"); self.create_button.clicked.connect(self._create_project)
         self.import_button=QPushButton("Добавить видео"); self.import_button.clicked.connect(self._import_video)
         self.rename_button=QPushButton("Переименовать"); self.rename_button.clicked.connect(self._rename_project)
-        self.open_folder_button=QPushButton("Открыть папку"); self.open_folder_button.clicked.connect(self._open_project_folder)
+        self.open_folder_button=QPushButton("Открыть папку проекта"); self.open_folder_button.clicked.connect(self._open_project_folder)\n        self.open_clips_button=QPushButton("Открыть готовые видео"); self.open_clips_button.clicked.connect(self._open_clips_folder)\n        self.delete_button=QPushButton("Удалить проект"); self.delete_button.clicked.connect(self._delete_project)
         self.analyze_button=QPushButton("Запустить анализ"); self.analyze_button.clicked.connect(self._start_analysis); self.analyze_button.setEnabled(False)
         self.stop_button=QPushButton("Стоп"); self.stop_button.clicked.connect(self._stop_task); self.stop_button.setEnabled(False)
         self.cut_button=QPushButton("Нарезать выбранные"); self.cut_button.clicked.connect(self._start_export); self.cut_button.setEnabled(False)
@@ -109,7 +109,7 @@ class MainWindow(QMainWindow):
 
     def _build_layout(self):
         left=QVBoxLayout(); left.addWidget(QLabel("ПРОЕКТЫ")); left.addWidget(self.project_list,1)
-        left.addWidget(self.create_button); left.addWidget(self.import_button); left.addWidget(self.rename_button); left.addWidget(self.open_folder_button)
+        left.addWidget(self.create_button); left.addWidget(self.import_button); left.addWidget(self.rename_button); left.addWidget(self.open_folder_button); left.addWidget(self.open_clips_button); left.addWidget(self.delete_button)
         settings=QFormLayout(); settings.addRow("Whisper:",self.whisper_combo); settings.addRow("Qwen:",self.qwen_button)
         settings.addRow("Строгость:",self.strict_combo); settings.addRow("Мин. длительность:",self.min_spin); settings.addRow("Макс. длительность:",self.max_spin); settings.addRow("Ненормативная лексика:",self.profanity_combo)
         left.addLayout(settings); left.addWidget(self.instruction)
@@ -218,7 +218,7 @@ class MainWindow(QMainWindow):
         if not p:return
         p.candidates=result["candidates"]; p.last_operation=f"Анализ завершён · {len(p.candidates)} кандидатов"
         (p.folder/"Settings"/"transcript.json").write_text(json.dumps(result["transcript"],ensure_ascii=False,indent=2),encoding="utf-8")
-        self.store.save(p); self._load_candidates(); self.status.setText(p.last_operation); self._refresh_projects()
+        self.store.save(p); self._log_event(p.last_operation); self._load_candidates(); self.status.setText(p.last_operation); self._refresh_projects()
 
     def _start_export(self):
         p=self.current_project
@@ -244,7 +244,7 @@ class MainWindow(QMainWindow):
 
     def _export_done(self,files):
         p=self.current_project
-        if p: p.last_operation=f"Создано файлов: {len(files)}"; self.store.save(p)
+        if p: p.last_operation=f"Создано файлов: {len(files)}"; self.store.save(p); self._log_event(p.last_operation)
         self.status.setText(f"Готово. Создано MP4: {len(files)}"); self._refresh_projects()
 
     def _run_task(self,task,done):
@@ -321,6 +321,75 @@ class MainWindow(QMainWindow):
             try:fps=probe_video(Path(p.source_video)).fps or fps
             except MediaError:pass
         self.player.pause(); self.player.setPosition(max(0,self.player.position()+int(direction*1000/fps)))
+
+    def _log_event(self, message):
+        if not self.current_project:
+            return
+        from datetime import datetime
+        log_path = self.current_project.folder / "Logs" / "events.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as stream:
+            stream.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')}  {message}\\n")
+
+    def _open_clips_folder(self):
+        if self.current_project:
+            import os
+            folder = self.current_project.folder / "Clips"
+            folder.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(folder))
+
+    def _delete_project(self):
+        if not self.current_project:
+            return
+        project = self.current_project
+        box = QMessageBox(self)
+        box.setWindowTitle("Удаление проекта")
+        box.setText(f"Выберите действие для проекта «{project.name}».")
+        keep = box.addButton("Удалить данные, сохранить видео", QMessageBox.ButtonRole.AcceptRole)
+        erase = box.addButton("Удалить всё", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        choice = box.clickedButton()
+        if choice == keep:
+            target = project.folder.parent / f"{project.name}_Сохранённые_видео"
+            suffix = 2
+            while target.exists():
+                target = project.folder.parent / f"{project.name}_Сохранённые_видео_{suffix}"
+                suffix += 1
+            source = Path(project.source_video) if project.source_video else None
+            saved = []
+            if source and source.is_file():
+                saved.append(f"Исходник: {source.name}")
+            clips = project.folder / "Clips"
+            if clips.exists():
+                saved.extend(f"Фрагмент: {p.name}" for p in clips.glob("*.mp4"))
+            summary = "\\n".join(saved) if saved else "Видеофайлы не найдены."
+            answer = QMessageBox.question(self, "Подтвердите сохранение видео",
+                f"Видео будут перенесены в:\\n{target}\\n\\n{summary}\\n\\nПродолжить?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            target.mkdir(parents=True, exist_ok=False)
+            if source and source.is_file():
+                (target / "Source").mkdir()
+                shutil.copy2(source, target / "Source" / source.name)
+            if clips.exists():
+                shutil.copytree(clips, target / "Clips", dirs_exist_ok=True)
+            shutil.rmtree(project.folder)
+        elif choice == erase:
+            answer = QMessageBox.warning(self, "Необратимое удаление",
+                f"Будут безвозвратно удалены исходник, все фрагменты и данные проекта:\\n{project.folder}\\n\\nЭто действие нельзя отменить. Удалить всё?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            shutil.rmtree(project.folder)
+        else:
+            return
+        self.current_project = None
+        self._refresh_projects()
+        self.status.setText("Проект удалён.")
+
     def _rename_project(self):
         if not self.current_project:return
         from PySide6.QtWidgets import QInputDialog
