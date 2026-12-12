@@ -33,9 +33,20 @@ def export_clip(
     if start < 0 or end <= start:
         raise ValueError("Некорректные границы фрагмента.")
 
+    source = Path(source).resolve()
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if source == destination.resolve():
+        raise ValueError("Нельзя перезаписывать исходное видео.")
+    if destination.exists():
+        stem, suffix = destination.stem, destination.suffix
+        index = 2
+        while destination.with_name(f"{stem}_{index}{suffix}").exists():
+            index += 1
+        destination = destination.with_name(f"{stem}_{index}{suffix}")
     info = probe_video(source)
-    temporary = Path(destination).with_name(Path(destination).stem + ".partial.mp4")
-    temporary.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.stem + ".partial.mp4")
+    temporary.unlink(missing_ok=True)
     command = [
         ffmpeg, "-hide_banner", "-y", "-ss", f"{start:.3f}", "-i", str(source),
         "-t", f"{end - start:.3f}", "-map", "0:v:0", "-map", "0:a?",
