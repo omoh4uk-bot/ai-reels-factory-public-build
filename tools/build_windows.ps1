@@ -42,7 +42,8 @@ foreach ($Size in @('tiny','base','small')) {
     if (!$NoticeFiles) { $WhisperAssetsMissing += "whisper/$Size license/notice" }
 }
 $QwenLicensesMissing = !(Test-Path (Join-Path $Models 'qwen/qwen2.5-1.5b-instruct.gguf.LICENSE')) -or !(Test-Path (Join-Path $Models 'qwen/qwen2.5-3b-instruct.gguf.LICENSE'))
-if (!(Test-Path $WhisperTiny) -or !(Test-Path $Whisper) -or !(Test-Path $WhisperSmall) -or !(Test-Path $Qwen15) -or !(Test-Path $Qwen3) -or !(Test-Path (Join-Path $Models 'MODEL_SOURCES.json')) -or $WhisperAssetsMissing.Count -gt 0 -or $QwenLicensesMissing) {
+$QwenDuplicates = @(Get-ChildItem -Path (Join-Path $Models 'qwen') -Filter 'qwen2.5-*-instruct-q4_k_m.gguf' -File -ErrorAction SilentlyContinue)
+if ($QwenDuplicates.Count -gt 0 -or !(Test-Path $WhisperTiny) -or !(Test-Path $Whisper) -or !(Test-Path $WhisperSmall) -or !(Test-Path $Qwen15) -or !(Test-Path $Qwen3) -or !(Test-Path (Join-Path $Models 'MODEL_SOURCES.json')) -or $WhisperAssetsMissing.Count -gt 0 -or $QwenLicensesMissing) {
     python tools/prepare_models.py --destination $Models
     if ($LASTEXITCODE -ne 0) { throw 'Could not prepare offline AI models.' }
 }
