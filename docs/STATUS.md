@@ -11,12 +11,14 @@
 - Candidate list with selection, editable titles and start/end boundaries, recommendation and explanation.
 - Embedded video preview, play/pause, seeking, timeline zoom, frame stepping and Space/arrow shortcuts.
 - Separate selected-clip export to MP4 H.264/AAC, quality presets, audio sample-rate/channel preservation, temporary output and cancellation.
-- Existing export files are not overwritten; output names are made unique.
+- Existing export files are not overwritten; output names and in-progress temporary files are unique.
+- Project manifests, app settings and transcript checkpoints use flushed atomic replacement to reduce corruption after interruption.
 - Disk-space warnings, project folder / clips folder opening, safe project deletion choices.
 - Event log file for analysis and export operations.
 - Analysis/export progress percentage with a rough ETA, plus optional sound notifications.
 - Bundled FFmpeg/FFprobe resolver; scripts to prepare full FFmpeg runtime assets and offline Whisper/Qwen models.
 - First-run diagnostics for project storage, free disk, FFmpeg/FFprobe and Whisper/Qwen models.
+- Bundled Whisper/Qwen resource paths are resolved consistently from the packaged resources directory.
 - Windows PyInstaller + Inno Setup build scripts and a third-party license review gate.
 - Windows GitHub Actions checks: source compilation, desktop import, window construction and unit tests.
 
