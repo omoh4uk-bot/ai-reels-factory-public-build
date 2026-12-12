@@ -1,0 +1,165 @@
+"""Qwen semantic candidate discovery through an explicit local GGUF adapter."""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Iterable
+
+from ai_clip_factory.domain import ClipCandidate
+from ai_clip_factory.speech import TranscriptSegment
+
+
+class SemanticError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class AnalysisSettings:
+    strictness: str = "balanced"
+    min_duration: int = 15
+    max_duration: int = 90
+    profanity_mode: str = "allow"
+    user_instruction: str = ""
+
+
+def transcript_chunks(
+    segments: list[TranscriptSegment], max_chars: int = 12000, overlap_seconds: float = 8.0
+) -> Iterable[list[TranscriptSegment]]:
+    """Split long transcripts while retaining global timestamps and a small overlap."""
+    chunk: list[TranscriptSegment] = []
+    size = 0
+    for item in segments:
+        line_size = len(item.text) + 32
+        if chunk and size + line_size > max_chars:
+            yield chunk
+            cutoff = chunk[-1].end - overlap_seconds
+            chunk = [s for s in chunk if s.end >= cutoff]
+            size = sum(len(s.text) + 32 for s in chunk)
+        chunk.append(item)
+        size += line_size
+    if chunk:
+        yield chunk
+
+
+class QwenSemanticEngine:
+    MODEL_FILES = {
+        "qwen2.5-1.5b-instruct": "qwen2.5-1.5b-instruct.gguf",
+        "qwen2.5-3b-instruct": "qwen2.5-3b-instruct.gguf",
+    }
+
+    def __init__(self, model_path: Path, context_size: int = 4096):
+        self.model_path = Path(model_path)
+        self.context_size = context_size
+        self._llm = None
+
+    def load(self):
+        if not self.model_path.is_file():
+            raise SemanticError(f"Файл выбранной модели не найден: {self.model_path}")
+        try:
+            from llama_cpp import Llama
+            self._llm = Llama(
+                model_path=str(self.model_path),
+                n_ctx=self.context_size,
+                n_threads=max(1, __import__("os").cpu_count() or 1),
+                n_gpu_layers=0,
+                verbose=False,
+            )
+        except Exception as exc:
+            raise SemanticError(
+                f"Не удалось загрузить выбранную модель Qwen. "
+                f"Модель не будет заменена автоматически. Подробности: {exc}"
+            ) from exc
+        return self._llm
+
+    @staticmethod
+    def _prompt(lines: str, settings: AnalysisSettings) -> str:
+        profanity = (
+            "Ненормативная лексика разрешена."
+            if settings.profanity_mode == "allow"
+            else "Фрагменты с ненормативной лексикой не исключай, но не помечай рекомендуемыми."
+        )
+        return f"""Ты анализируешь расшифровку длинного видео и ищешь самостоятельные короткие фрагменты.
+Найди содержательные мысли, истории, инсайты, советы, яркие, эмоциональные и цепляющие высказывания.
+Не выдумывай слова, не меняй смысл. Границы должны включать законченную мысль и не обрезать предложения.
+{profanity}
+Строгость отбора: {settings.strictness}.
+Желаемая длительность: {settings.min_duration}–{settings.max_duration} секунд.
+Инструкция пользователя: {settings.user_instruction or "Нет"}.
+
+Верни только JSON-массив объектов с полями:
+"title", "start", "end", "explanation", "recommended".
+start/end — глобальные секунды исходного видео, выбирай по временным меткам строк.
+Если подходящих фрагментов нет, верни [].
+Не добавляй временные метки, которых нет в расшифровке.
+
+Расшифровка:
+{lines}
+"""
+
+    @staticmethod
+    def _parse(text: str) -> list[dict]:
+        match = re.search(r"\[.*\]", text, flags=re.S)
+        if not match:
+            raise SemanticError("Qwen вернула ответ без JSON-массива кандидатов.")
+        try:
+            data = json.loads(match.group(0))
+        except json.JSONDecodeError as exc:
+            raise SemanticError(f"Не удалось разобрать ответ Qwen: {exc}") from exc
+        if not isinstance(data, list):
+            raise SemanticError("Ожидался список кандидатов.")
+        return [x for x in data if isinstance(x, dict)]
+
+    def analyze(
+        self,
+        segments: list[TranscriptSegment],
+        settings: AnalysisSettings,
+        cancel=None,
+        progress: Callable[[str], None] | None = None,
+    ) -> list[ClipCandidate]:
+        llm = self.load()
+        candidates: list[ClipCandidate] = []
+        seen: set[tuple[int, int]] = set()
+        try:
+            chunks = list(transcript_chunks(segments))
+            for index, chunk in enumerate(chunks, start=1):
+                if cancel is not None and cancel.is_set():
+                    break
+                lines = "\n".join(f"[{s.start:.2f} - {s.end:.2f}] {s.text}" for s in chunk)
+                response = llm.create_chat_completion(
+                    messages=[
+                        {"role": "system", "content": "Ты точный редактор видеоконтента. Соблюдай формат JSON."},
+                        {"role": "user", "content": self._prompt(lines, settings)},
+                    ],
+                    temperature=0.15,
+                    max_tokens=1800,
+                )
+                content = response["choices"][0]["message"]["content"]
+                for item in self._parse(content):
+                    try:
+                        start, end = float(item["start"]), float(item["end"])
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    if start < 0 or end <= start:
+                        continue
+                    key = (round(start), round(end))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    candidates.append(ClipCandidate(
+                        title=str(item.get("title") or "Интересный фрагмент")[:120],
+                        start=start,
+                        end=end,
+                        explanation=str(item.get("explanation") or ""),
+                        recommended=bool(item.get("recommended", False)),
+                    ))
+                if progress:
+                    progress(f"Анализ смысловых фрагментов: часть {index} из {len(chunks)}")
+            return sorted(candidates, key=lambda c: c.start)
+        except SemanticError:
+            raise
+        except Exception as exc:
+            raise SemanticError(f"Ошибка смыслового анализа: {exc}") from exc
+        finally:
+            self._llm = None
