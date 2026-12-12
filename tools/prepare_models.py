@@ -80,7 +80,7 @@ def prepare_models(destination: Path) -> None:
 
     manifest_path = destination / "MODEL_SOURCES.json"
     manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
 
