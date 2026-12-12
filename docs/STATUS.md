@@ -3,23 +3,27 @@
 ## Implemented
 - Russian-language Windows desktop shell with dark grey/yellow styling.
 - Project creation, listing, rename, source import, project folders and JSON autosave/restore.
+- Project list shows last-opened date, source/output counts and last operation.
 - Input validation: vertical 9:16, H.264 / HEVC, FFprobe metadata.
-- Local Whisper Tiny / Base / Small adapter, Russian transcription, CPU INT8, cancellable background work.
-- Local Qwen GGUF adapter, 1.5B / 3B-compatible models, long transcript chunks with global timestamps, candidate deduplication.
+- Local Whisper Tiny / Base / Small adapter, Russian transcription, CPU INT8, no runtime downloads.
+- Local Qwen GGUF adapter, 1.5B / 3B-compatible models, long transcript chunks with global timestamps, candidate deduplication and speech-boundary alignment.
+- Qwen model manager: list installed models, add compatible GGUF files, protect bundled models, confirm custom-model removal.
 - Candidate list with selection, editable titles and start/end boundaries, recommendation and explanation.
-- Embedded video preview, play/pause, timeline seeking and frame stepping.
-- Separate selected-clip export to MP4 H.264/AAC, quality presets, temporary output and cancellation.
+- Embedded video preview, play/pause, seeking, timeline zoom, frame stepping and Space/arrow shortcuts.
+- Separate selected-clip export to MP4 H.264/AAC, quality presets, audio sample-rate/channel preservation, temporary output and cancellation.
+- Existing export files are not overwritten; output names are made unique.
 - Disk-space warnings, project folder / clips folder opening, safe project deletion choices.
 - Event log file for analysis and export operations.
-- Windows GitHub Actions test workflow.
+- Bundled FFmpeg/FFprobe resolver and reproducible model-asset preparation script.
+- Windows GitHub Actions checks: source compilation, desktop import, window construction and unit tests.
 
 ## In progress / not yet complete
-- Timeline zoom, word-level boundary alignment and complete playback hotkeys.
-- Full model catalogue: install/remove custom models, protect bundled models, and built-in Tiny/Base/Small plus Qwen 1.5B/3B assets.
-- Bundled FFmpeg, model runtimes and offline model files in the Windows installer.
-- First-run setup wizard, progress ETA, sound notification preferences and safe restart/resume.
-- Full event-log viewer and project status metadata.
-- Automated media fixtures for H.264/HEVC, audio preservation, output FPS and codec acceptance.
+- Actual bundled Whisper/Qwen weights and FFmpeg binaries in the release package.
+- First-run setup wizard and full runtime dependency packaging.
+- Progress percentage / ETA, sound notification preferences and safe restart/resume.
+- Full event-log viewer and detailed operation status.
+- Installer build and release pipeline.
+- Automated media fixtures for H.264/HEVC, output FPS and audio acceptance.
 - Target-PC performance tests on Intel Core i5-3550 / 16 GB RAM / GTX 560 Ti.
 
 The repository contains a development build, not a release installer. The approved AI Clip Factory v1.2 specification remains the acceptance baseline. Do not treat model inference or offline installation as validated until target-machine tests pass.
