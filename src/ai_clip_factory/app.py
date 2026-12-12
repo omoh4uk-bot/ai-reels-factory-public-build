@@ -500,7 +500,12 @@ class MainWindow(QMainWindow):
                     progress(f"Пропущен готовый фрагмент {i} из {len(selected)}")
                     continue
                 progress(f"Создание фрагмента {i} из {len(selected)}…")
-                out=export_clip(source,destination,candidate.start,candidate.end,quality,cancel=cancel)
+                try:
+                    out=export_clip(source,destination,candidate.start,candidate.end,quality,cancel=cancel)
+                except RenderError:
+                    if cancel.is_set():
+                        break
+                    raise
                 mark_export_completed(checkpoint_file,checkpoint,candidate.id)
                 done.append(str(out))
                 progress(f"Создан фрагмент {i} из {len(selected)}")
