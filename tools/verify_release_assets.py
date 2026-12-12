@@ -44,7 +44,7 @@ def verify(root: Path) -> None:
             errors.append(f"Отсутствует лицензия модели Qwen: {license_file}")
 
     if errors:
-        raise RuntimeError("Проверка ресурсов сборки не пройдена:\\n- " + "\\n- ".join(errors))
+        raise RuntimeError("Проверка ресурсов сборки не пройдена:\n- " + "\n- ".join(errors))
 
 
 if __name__ == "__main__":
