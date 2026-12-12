@@ -6,6 +6,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from ai_clip_factory.runtime import bundled_executable
+
 
 class MediaError(RuntimeError):
     pass
@@ -27,7 +29,8 @@ class VideoInfo:
         return self.width > 0 and self.height > 0 and abs((self.width / self.height) - (9 / 16)) <= 0.015
 
 
-def probe_video(path: Path, ffprobe: str = "ffprobe") -> VideoInfo:
+def probe_video(path: Path, ffprobe: str | None = None) -> VideoInfo:
+    ffprobe = ffprobe or bundled_executable("ffprobe")
     command = [
         ffprobe, "-v", "error", "-show_streams", "-show_format",
         "-of", "json", str(Path(path)),
