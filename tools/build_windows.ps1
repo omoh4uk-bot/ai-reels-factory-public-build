@@ -6,14 +6,14 @@ $Ffprobe = Join-Path $Root 'resources/ffmpeg/bin/ffprobe.exe'
 $License = Join-Path $Root 'resources/ffmpeg/LICENSE.txt'
 if (!(Test-Path $Ffmpeg) -or !(Test-Path $Ffprobe)) { throw 'Add licensed ffmpeg.exe and ffprobe.exe under resources/ffmpeg/bin/.' }
 if (!(Test-Path $License)) { throw 'Add the exact FFmpeg build license at resources/ffmpeg/LICENSE.txt.' }
+python -m pip install --upgrade pip
+python -m pip install -e '.[speech,semantic,build]'
 $Models = Join-Path $Root 'resources/models'
 $Whisper = Join-Path $Models 'whisper/base/model.bin'
 $Qwen15 = Join-Path $Models 'qwen/qwen2.5-1.5b-instruct.gguf'
 $Qwen3 = Join-Path $Models 'qwen/qwen2.5-3b-instruct.gguf'
 if (!(Test-Path $Whisper) -or !(Test-Path $Qwen15) -or !(Test-Path $Qwen3)) { python tools/prepare_models.py --destination $Models }
 foreach ($File in @((Join-Path $Models 'whisper/tiny/model.bin'),$Whisper,(Join-Path $Models 'whisper/small/model.bin'),$Qwen15,$Qwen3)) { if (!(Test-Path $File)) { throw "Missing model asset: $File" } }
-python -m pip install --upgrade pip
-python -m pip install -e '.[speech,semantic,build]'
 if (Test-Path 'build') { Remove-Item 'build' -Recurse -Force }
 if (Test-Path 'dist/AI Clip Factory') { Remove-Item 'dist/AI Clip Factory' -Recurse -Force }
 pyinstaller --noconfirm --clean --windowed --onedir --name 'AI Clip Factory' --collect-all PySide6 --collect-all shiboken6 --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all llama_cpp --add-data 'resources;resources' src/ai_clip_factory/__main__.py
