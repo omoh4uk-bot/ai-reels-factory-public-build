@@ -37,6 +37,14 @@ def verify(root: Path) -> None:
                 f"Для Whisper {name} отсутствует model card с объявленной лицензией MIT: {model_card}"
             )
 
+    qwen_dir = models / "qwen"
+    duplicate_sources = list(qwen_dir.glob("qwen2.5-*-instruct-q4_k_m.gguf"))
+    if duplicate_sources:
+        errors.append(
+            "В комплекте найдены лишние исходные копии Qwen GGUF: "
+            + ", ".join(path.name for path in duplicate_sources)
+        )
+
     for name in ("qwen2.5-1.5b-instruct", "qwen2.5-3b-instruct"):
         model = models / "qwen" / f"{name}.gguf"
         license_file = models / "qwen" / f"{name}.gguf.LICENSE"
