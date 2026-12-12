@@ -74,3 +74,12 @@ def test_release_asset_preflight_rejects_missing_model_provenance(tmp_path):
 
     with pytest.raises(RuntimeError, match="манифест"):
         verify(tmp_path)
+
+
+def test_release_asset_preflight_rejects_duplicate_qwen_source_copy(tmp_path):
+    _make_bundle(tmp_path)
+    duplicate = tmp_path / "models" / "qwen" / "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+    duplicate.write_bytes(b"duplicate-model")
+
+    with pytest.raises(RuntimeError, match="лишние исходные копии Qwen"):
+        verify(tmp_path)
