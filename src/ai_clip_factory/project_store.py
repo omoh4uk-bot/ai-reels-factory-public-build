@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ai_clip_factory.domain import Project
+from ai_clip_factory.persistence import atomic_write_text
 
 
 class ProjectStore:
@@ -29,9 +30,7 @@ class ProjectStore:
         payload = project.to_dict()
         payload["updated_at"] = datetime.now(timezone.utc).isoformat()
         target = project.folder / "project.json"
-        temporary = target.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        temporary.replace(target)
+        atomic_write_text(target, json.dumps(payload, ensure_ascii=False, indent=2))
 
     def load(self, folder: Path) -> Project:
         payload = json.loads((Path(folder) / "project.json").read_text(encoding="utf-8"))

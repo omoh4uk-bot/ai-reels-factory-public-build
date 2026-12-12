@@ -22,6 +22,7 @@ from ai_clip_factory.render import export_clip, RenderError
 from ai_clip_factory.domain import ClipCandidate
 from ai_clip_factory.model_catalog import ModelCatalog, ModelEntry
 from ai_clip_factory.runtime import resource_path
+from ai_clip_factory.persistence import atomic_write_text
 
 DEFAULT_ROOT = Path(r"D:\AI Clip Factory Projects")
 MIN_FREE_GB = 10
@@ -264,10 +265,10 @@ class MainWindow(QMainWindow):
         except (OSError,ValueError,AttributeError): return {}
     def _save_app_settings(self):
         self.root.mkdir(parents=True,exist_ok=True)
-        self.model_settings_path.write_text(json.dumps({"qwen_path":str(self.qwen_path) if self.qwen_path else "",
+        atomic_write_text(self.model_settings_path, json.dumps({"qwen_path":str(self.qwen_path) if self.qwen_path else "",
             "whisper_root":str(self.whisper_root),
             "sound_notifications":self.sound_notifications.isChecked(),
-            "first_run_completed":bool(getattr(self,"first_run_completed",self.app_settings.get("first_run_completed",False)))},ensure_ascii=False,indent=2),encoding="utf-8")
+            "first_run_completed":bool(getattr(self,"first_run_completed",self.app_settings.get("first_run_completed",False)))},ensure_ascii=False,indent=2))
 
     def _build_layout(self):
         left=QVBoxLayout(); left.addWidget(QLabel("ПРОЕКТЫ")); left.addWidget(self.project_list,1)
@@ -441,9 +442,10 @@ class MainWindow(QMainWindow):
                 if cancel.is_set(): raise RuntimeError("Операция остановлена.")
                 if not transcript: raise RuntimeError("Whisper не распознал речь или операция остановлена.")
                 transcript_file.parent.mkdir(parents=True,exist_ok=True)
-                transcript_file.write_text(
+                atomic_write_text(
+                    transcript_file,
                     json.dumps([{"start":x.start,"end":x.end,"text":x.text,"words":x.words} for x in transcript],
-                               ensure_ascii=False,indent=2),encoding="utf-8"
+                               ensure_ascii=False,indent=2)
                 )
             if cancel.is_set(): raise RuntimeError("Операция остановлена.")
             progress("Загрузка Qwen и смысловой анализ…")
@@ -456,7 +458,7 @@ class MainWindow(QMainWindow):
         p=self.current_project
         if not p:return
         p.candidates=result["candidates"]; p.last_operation=f"Анализ завершён · {len(p.candidates)} кандидатов"
-        (p.folder/"Settings"/"transcript.json").write_text(json.dumps(result["transcript"],ensure_ascii=False,indent=2),encoding="utf-8")
+        atomic_write_text(p.folder/"Settings"/"transcript.json",json.dumps(result["transcript"],ensure_ascii=False,indent=2))
         self.store.save(p); self._log_event(p.last_operation); self._load_candidates(); self.status.setText(p.last_operation); self._refresh_projects()
 
     def _start_export(self):
