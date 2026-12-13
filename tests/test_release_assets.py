@@ -83,3 +83,13 @@ def test_release_asset_preflight_rejects_duplicate_qwen_source_copy(tmp_path):
 
     with pytest.raises(RuntimeError, match="лишние исходные копии Qwen"):
         verify(tmp_path)
+
+
+def test_release_asset_preflight_rejects_hugging_face_cache_metadata(tmp_path):
+    _make_bundle(tmp_path)
+    cache = tmp_path / "models" / "whisper" / "small" / ".cache" / "huggingface"
+    cache.mkdir(parents=True)
+    (cache / "CACHEDIR.TAG").write_text("cache marker", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="служебные кэши"):
+        verify(tmp_path)
