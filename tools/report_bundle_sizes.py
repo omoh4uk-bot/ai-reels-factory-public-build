@@ -1,4 +1,4 @@
-""""Report a disjoint size breakdown of a PyInstaller onedir bundle."""
+"""Report a disjoint size breakdown of a PyInstaller onedir bundle."""
 from __future__ import annotations
 
 import argparse
@@ -14,7 +14,7 @@ CATEGORIES = (
 
 
 def _category(relative_path: str) -> str:
-    path = relative_path.lower().replace("\\\\", "/")
+    path = relative_path.lower().replace("\\", "/")
     for name, marker in CATEGORIES:
         if marker in path:
             return name
@@ -82,7 +82,7 @@ def format_report(root: Path, sizes: dict[str, dict[str, int]]) -> str:
         f"{total['bytes'] / 1024**3:14.3f} {total['files']:10d}",
         f"Всего байт: {total['bytes']}",
     ])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def main() -> int:
@@ -95,7 +95,7 @@ def main() -> int:
     report = format_report(args.staged_directory, sizes)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(report + "\\n", encoding="utf-8")
+        args.output.write_text(report + "\n", encoding="utf-8")
         # Keep CI console output ASCII-safe; the full localized report is in the UTF-8 artifact.
         print("Bundle size report generated successfully.")
     else:
