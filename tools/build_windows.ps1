@@ -47,12 +47,18 @@ if ($QwenDuplicates.Count -gt 0 -or !(Test-Path $WhisperTiny) -or !(Test-Path $W
     python tools/prepare_models.py --destination $Models
     if ($LASTEXITCODE -ne 0) { throw 'Could not prepare offline AI models.' }
 }
+# Clean cache metadata left by previous builds as well as fresh model preparation.
+Get-ChildItem -Path $Models -Directory -Force -Recurse -Filter '.cache' -ErrorAction SilentlyContinue |
+    Sort-Object { $_.FullName.Length } -Descending |
+    Remove-Item -Recurse -Force
 foreach ($File in @($WhisperTiny,$Whisper,$WhisperSmall,$Qwen15,$Qwen3)) { if (!(Test-Path $File)) { throw "Missing model asset: $File" } }
 python tools/verify_release_assets.py --resources (Join-Path $Root 'resources')
 if ($LASTEXITCODE -ne 0) { throw 'Offline release asset/license verification failed. Packaging stopped.' }
 if (Test-Path 'build') { Remove-Item 'build' -Recurse -Force }
 if (Test-Path 'dist/AI Clip Factory') { Remove-Item 'dist/AI Clip Factory' -Recurse -Force }
-pyinstaller --noconfirm --clean --windowed --onedir --name 'AI Clip Factory' --collect-all PySide6 --collect-all shiboken6 --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all llama_cpp --add-data 'resources;resources' src/ai_clip_factory/__main__.py
+# PyInstaller's PySide6 hooks collect the explicitly imported Qt modules and required plugins.
+# Avoid --collect-all PySide6: it also bundles unused QtWebEngine/QtPdf stacks and resources.
+pyinstaller --noconfirm --clean --windowed --onedir --name 'AI Clip Factory' --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all llama_cpp --add-data 'resources;resources' src/ai_clip_factory/__main__.py
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller packaging failed.' }
 $LicenseDir = Join-Path $Root 'dist/AI Clip Factory/licenses'
 New-Item -ItemType Directory -Force $LicenseDir | Out-Null
