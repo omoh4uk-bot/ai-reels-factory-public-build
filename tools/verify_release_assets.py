@@ -23,6 +23,13 @@ def verify(root: Path) -> None:
         errors.append(f"Отсутствует лицензия выбранной сборки FFmpeg: {ffmpeg_license}")
 
     models = root / "models"
+    cache_dirs = list(models.rglob(".cache")) if models.is_dir() else []
+    if cache_dirs:
+        errors.append(
+            "В комплекте остались служебные кэши загрузчика моделей: "
+            + ", ".join(str(path.relative_to(models)) for path in cache_dirs)
+        )
+
     for name in ("tiny", "base", "small"):
         folder = models / "whisper" / name
         for filename in ("config.json", "model.bin"):
