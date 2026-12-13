@@ -10,6 +10,7 @@ on:
       - "tools/prepare_ffmpeg.py"
       - "tools/prepare_models.py"
       - "tools/verify_release_assets.py"
+      - "tools/report_bundle_sizes.py"
       - "installer.iss"
       - "pyproject.toml"
       - "src/**"
