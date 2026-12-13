@@ -64,14 +64,8 @@ def format_report(root: Path, sizes: dict[str, dict[str, int]]) -> str:
         "-" * 80,
     ]
     order = [
-        "Whisper Tiny",
-        "Whisper Base",
-        "Whisper Small",
-        "Qwen2.5 1.5B",
-        "Qwen2.5 3B",
-        "FFmpeg",
-        "Qt / PySide6",
-        "Python runtime",
+        "Whisper Tiny", "Whisper Base", "Whisper Small", "Qwen2.5 1.5B",
+        "Qwen2.5 3B", "FFmpeg", "Qt / PySide6", "Python runtime",
         "Остальная программа и ресурсы",
     ]
     for name in order:
@@ -82,14 +76,12 @@ def format_report(root: Path, sizes: dict[str, dict[str, int]]) -> str:
             f"{item['files']:10d}"
         )
     total = sizes["ИТОГО"]
-    lines.extend(
-        [
-            "-" * 80,
-            f"{'ВСЕГО':38} {total['bytes'] / 1024**2:14.2f} "
-            f"{total['bytes'] / 1024**3:14.3f} {total['files']:10d}",
-            f"Всего байт: {total['bytes']}",
-        ]
-    )
+    lines.extend([
+        "-" * 80,
+        f"{'ВСЕГО':38} {total['bytes'] / 1024**2:14.2f} "
+        f"{total['bytes'] / 1024**3:14.3f} {total['files']:10d}",
+        f"Всего байт: {total['bytes']}",
+    ])
     return "\n".join(lines)
 
 
@@ -101,10 +93,14 @@ def main() -> int:
 
     sizes = collect_sizes(args.staged_directory)
     report = format_report(args.staged_directory, sizes)
-    print(report)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(report + "\n", encoding="utf-8")
+        # Keep CI console output ASCII-safe; the full localized report is in the UTF-8 artifact.
+        print("Bundle size report generated successfully.")
+    else:
+        # Console encoding varies across Windows hosts; never let reporting break packaging.
+        print(f"Bundle size report generated ({sizes['ИТОГО']['files']} files).")
     return 0
 
 

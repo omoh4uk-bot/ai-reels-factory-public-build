@@ -57,3 +57,30 @@ def test_bundle_size_report_rejects_missing_directory(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         collect_sizes(tmp_path / "missing")
+
+
+def test_cli_writes_utf8_report_without_non_ascii_console_output(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / "app.exe").write_bytes(b"app")
+    report_path = tmp_path / "report.txt"
+    script = Path(__file__).parents[1] / "tools" / "report_bundle_sizes.py"
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "cp1252"
+
+    result = subprocess.run(
+        [sys.executable, str(script), str(tmp_path), "--output", str(report_path)],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="cp1252",
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "Bundle size report generated successfully."
+    report_text = report_path.read_text(encoding="utf-8")
+    assert "Остальная программа и ресурсы" in report_text
+    assert "Всего байт: 3" in report_text
