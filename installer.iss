@@ -1,5 +1,5 @@
 #define MyAppName "AI Clip Factory"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.2.1"
 #define MyAppExeName "AI Clip Factory.exe"
 
 [Setup]
