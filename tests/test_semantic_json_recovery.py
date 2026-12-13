@@ -45,7 +45,9 @@ def test_analysis_retries_once_when_qwen_does_not_return_json(tmp_path, monkeypa
     report = json.loads((tmp_path / "qwen_analysis_report.json").read_text(encoding="utf-8"))
     assert report["candidate_count"] == 0
     assert report["chunks"][0]["parsed_candidates"] == 0
-    assert (tmp_path / "qwen_last_raw_response.txt").read_text(encoding="utf-8").endswith("[]")
+    raw_response = (tmp_path / "qwen_last_raw_response.txt").read_text(encoding="utf-8")
+    assert "[]" in raw_response
+    assert "```json" in raw_response
 
 
 def test_analysis_saves_raw_response_if_retry_also_fails(tmp_path, monkeypatch):
