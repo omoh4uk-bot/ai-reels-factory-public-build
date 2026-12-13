@@ -133,16 +133,17 @@ start/end — глобальные секунды исходного видео,
 
     @staticmethod
     def _parse(text: str) -> list[dict]:
-        match = re.search(r"\[.*\]", text, flags=re.S)
-        if not match:
-            raise SemanticError("Qwen вернула ответ без JSON-массива кандидатов.")
-        try:
-            data = json.loads(match.group(0))
-        except json.JSONDecodeError as exc:
-            raise SemanticError(f"Не удалось разобрать ответ Qwen: {exc}") from exc
-        if not isinstance(data, list):
-            raise SemanticError("Ожидался список кандидатов.")
-        return [x for x in data if isinstance(x, dict)]
+        decoder = json.JSONDecoder()
+        # Models sometimes wrap JSON in Markdown or explanatory text. Decode the
+        # first complete array instead of relying on a greedy regular expression.
+        for match in re.finditer(r"\\[", text):
+            try:
+                data, _ = decoder.raw_decode(text[match.start():])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(data, list):
+                return [item for item in data if isinstance(item, dict)]
+        raise SemanticError("Qwen вернула ответ без корректного JSON-массива кандидатов.")
 
     def _checkpoint_fingerprint(self, segments: list[TranscriptSegment], settings: AnalysisSettings) -> str:
         try:
@@ -219,16 +220,47 @@ start/end — глобальные секунды исходного видео,
                 if cancel is not None and cancel.is_set():
                     break
                 lines = "\n".join(f"[{s.start:.2f} - {s.end:.2f}] {s.text}" for s in chunk)
-                response = llm.create_chat_completion(
-                    messages=[
-                        {"role": "system", "content": "Ты точный редактор видеоконтента. Соблюдай формат JSON."},
-                        {"role": "user", "content": self._prompt(lines, settings)},
-                    ],
-                    temperature=0.15,
-                    max_tokens=1800,
-                )
-                content = response["choices"][0]["message"]["content"]
-                for item in self._parse(content):
+                messages = [
+                    {"role": "system", "content": "Ты точный редактор видеоконтента. Соблюдай формат JSON."},
+                    {"role": "user", "content": self._prompt(lines, settings)},
+                ]
+                content = ""
+                try:
+                    response = llm.create_chat_completion(
+                        messages=messages, temperature=0.15, max_tokens=1800
+                    )
+                    content = response["choices"][0]["message"]["content"] or ""
+                    parsed_items = self._parse(content)
+                except (SemanticError, KeyError, IndexError, TypeError) as first_error:
+                    # Small local models occasionally ignore the requested output
+                    # format. Retry once with an explicit, shorter format reminder.
+                    retry_messages = messages + [{
+                        "role": "user",
+                        "content": (
+                            "Повтори ответ. Верни ТОЛЬКО валидный JSON-массив вида "
+                            '[{"title":"...","start":0,"end":20,"explanation":"...","recommended":false}]. '
+                            "Без Markdown, вступления и пояснений. Если кандидатов нет — []."
+                        ),
+                    }]
+                    try:
+                        response = llm.create_chat_completion(
+                            messages=retry_messages, temperature=0.0, max_tokens=1800
+                        )
+                        content = response["choices"][0]["message"]["content"] or ""
+                        parsed_items = self._parse(content)
+                    except Exception as retry_error:
+                        diagnostic_path = (
+                            Path(checkpoint_path).with_name("qwen_last_raw_response.txt")
+                            if checkpoint_path is not None
+                            else self.model_path.parent / "qwen_last_raw_response.txt"
+                        )
+                        atomic_write_text(diagnostic_path, str(content))
+                        raise SemanticError(
+                            f"Qwen не вернула корректный JSON даже после повторной попытки. "
+                            f"Исходный ответ сохранён: {diagnostic_path}. "
+                            f"Причина: {retry_error}"
+                        ) from first_error
+                for item in parsed_items:
                     try:
                         start, end = float(item["start"]), float(item["end"])
                     except (KeyError, TypeError, ValueError):
