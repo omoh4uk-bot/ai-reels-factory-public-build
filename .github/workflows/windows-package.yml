@@ -49,3 +49,11 @@ jobs:
           path: dist-installer/*
           if-no-files-found: error
           retention-days: 3
+
+      - name: Upload staged bundle size report
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Clip-Factory-Bundle-Size-Report
+          path: dist/bundle-size-report.txt
+          if-no-files-found: error
+          retention-days: 14
