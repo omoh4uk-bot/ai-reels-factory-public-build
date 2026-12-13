@@ -37,6 +37,13 @@ def _revision(repo_id: str) -> str:
     return revision
 
 
+def _remove_download_metadata(root: Path) -> None:
+    """Remove Hugging Face local_dir bookkeeping; model payloads remain untouched."""
+    cache_dirs = sorted(root.rglob(".cache"), key=lambda path: len(path.parts), reverse=True)
+    for cache_dir in cache_dirs:
+        shutil.rmtree(cache_dir)
+
+
 def prepare_models(destination: Path) -> None:
     destination = Path(destination)
     whisper_root = destination / "whisper"
@@ -80,6 +87,9 @@ def prepare_models(destination: Path) -> None:
         if Path(license_file).resolve() != license_target.resolve():
             shutil.copy2(license_file, license_target)
         manifest["qwen"][target_name] = {"repository": repo_id, "revision": revision}
+
+    # Local-dir downloads create hidden bookkeeping files that are not runtime assets.
+    _remove_download_metadata(destination)
 
     manifest_path = destination / "MODEL_SOURCES.json"
     manifest_path.write_text(
