@@ -136,7 +136,7 @@ start/end — глобальные секунды исходного видео,
         decoder = json.JSONDecoder()
         # Models sometimes wrap JSON in Markdown or explanatory text. Decode the
         # first complete array instead of relying on a greedy regular expression.
-        for match in re.finditer(r"\[", text)
+        for match in re.finditer(r"\[", text):
             try:
                 data, _ = decoder.raw_decode(text[match.start():])
             except json.JSONDecodeError:
