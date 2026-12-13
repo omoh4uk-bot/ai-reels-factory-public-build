@@ -65,6 +65,9 @@ New-Item -ItemType Directory -Force $LicenseDir | Out-Null
 Copy-Item (Join-Path $Root 'docs/THIRD_PARTY_NOTICES.md') $LicenseDir
 pip-licenses --format=plain-vertical --output-file (Join-Path $LicenseDir 'PYTHON-LICENSES.txt')
 if ($LASTEXITCODE -ne 0) { throw 'Could not generate Python dependency license inventory.' }
+# Measure the staged onedir payload before Inno Setup compression; categories are disjoint.
+python tools/report_bundle_sizes.py 'dist/AI Clip Factory' --output 'dist/bundle-size-report.txt'
+if ($LASTEXITCODE -ne 0) { throw 'Could not generate the staged bundle size report.' }
 $Iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
 if (!$Iscc) { throw 'PyInstaller build complete. Install Inno Setup 6 and run ISCC.exe installer.iss.' }
 & $Iscc.Source (Join-Path $Root 'installer.iss')
