@@ -145,6 +145,34 @@ start/end — глобальные секунды исходного видео,
                 return [item for item in data if isinstance(item, dict)]
         raise SemanticError("Qwen вернула ответ без корректного JSON-массива кандидатов.")
 
+    @staticmethod
+    def _generate_content(llm, messages, temperature: float, progress=None, label: str = "") -> str:
+        """Consume Qwen's streamed response so long inference remains observable."""
+        response = llm.create_chat_completion(
+            messages=messages,
+            temperature=temperature,
+            max_tokens=1800,
+            stream=True,
+        )
+        # Keep compatibility with adapters and test doubles returning a normal response.
+        if isinstance(response, dict):
+            return response["choices"][0]["message"]["content"] or ""
+
+        parts: list[str] = []
+        token_count = 0
+        for event in response:
+            choices = event.get("choices", [])
+            if not choices:
+                continue
+            piece = choices[0].get("delta", {}).get("content")
+            if not piece:
+                continue
+            parts.append(piece)
+            token_count += 1
+            if progress and token_count % 32 == 0:
+                progress(f"Qwen: {label} — получено {token_count} токенов")
+        return "".join(parts)
+
     def _checkpoint_fingerprint(self, segments: list[TranscriptSegment], settings: AnalysisSettings) -> str:
         try:
             stat = self.model_path.stat()
@@ -207,6 +235,8 @@ start/end — глобальные секунды исходного видео,
                 Path(checkpoint_path), fingerprint, len(chunks)
             )
         seen: set[tuple[int, int]] = {(round(c.start), round(c.end)) for c in candidates}
+        raw_responses: list[str] = []
+        chunk_reports: list[dict] = []
         try:
             if completed_chunks < len(chunks):
                 llm = self.load()
@@ -225,11 +255,12 @@ start/end — глобальные секунды исходного видео,
                     {"role": "user", "content": self._prompt(lines, settings)},
                 ]
                 content = ""
+                if progress:
+                    progress(f"Qwen анализирует часть {index} из {len(chunks)}…")
                 try:
-                    response = llm.create_chat_completion(
-                        messages=messages, temperature=0.15, max_tokens=1800
+                    content = self._generate_content(
+                        llm, messages, 0.15, progress, f"часть {index} из {len(chunks)}"
                     )
-                    content = response["choices"][0]["message"]["content"] or ""
                     parsed_items = self._parse(content)
                 except (SemanticError, KeyError, IndexError, TypeError) as first_error:
                     # Small local models occasionally ignore the requested output
@@ -243,10 +274,11 @@ start/end — глобальные секунды исходного видео,
                         ),
                     }]
                     try:
-                        response = llm.create_chat_completion(
-                            messages=retry_messages, temperature=0.0, max_tokens=1800
+                        if progress:
+                            progress(f"Qwen повторно формирует JSON для части {index}…")
+                        content = self._generate_content(
+                            llm, retry_messages, 0.0, progress, f"повтор части {index}"
                         )
-                        content = response["choices"][0]["message"]["content"] or ""
                         parsed_items = self._parse(content)
                     except Exception as retry_error:
                         diagnostic_path = (
@@ -260,13 +292,20 @@ start/end — глобальные секунды исходного видео,
                             f"Исходный ответ сохранён: {diagnostic_path}. "
                             f"Причина: {retry_error}"
                         ) from first_error
+                raw_responses.append(f"===== ЧАСТЬ {index} =====\n{content}")
+                accepted_before = len(candidates)
+                rejected_invalid_time = 0
+                rejected_alignment = 0
+                rejected_duplicate = 0
                 for item in parsed_items:
                     try:
                         start, end = float(item["start"]), float(item["end"])
                     except (KeyError, TypeError, ValueError):
+                        rejected_invalid_time += 1
                         continue
                     aligned = align_candidate_to_segments(start, end, chunk)
                     if aligned is None:
+                        rejected_alignment += 1
                         continue
                     start, end = aligned
                     key = (round(start), round(end))
@@ -277,6 +316,7 @@ start/end — глобальные секунды исходного видео,
                         for old in candidates
                     )
                     if duplicate:
+                        rejected_duplicate += 1
                         continue
                     seen.add(key)
                     candidates.append(ClipCandidate(
@@ -286,6 +326,14 @@ start/end — глобальные секунды исходного видео,
                         explanation=str(item.get("explanation") or ""),
                         recommended=bool(item.get("recommended", False)),
                     ))
+                chunk_reports.append({
+                    "chunk": index,
+                    "parsed_candidates": len(parsed_items),
+                    "accepted_candidates": len(candidates) - accepted_before,
+                    "rejected_invalid_time": rejected_invalid_time,
+                    "rejected_outside_transcript": rejected_alignment,
+                    "rejected_duplicates": rejected_duplicate,
+                })
                 completed_chunks = index
                 if checkpoint_path is not None:
                     self._write_checkpoint(
@@ -294,6 +342,19 @@ start/end — глобальные секунды исходного видео,
                 if progress:
                     progress(f"Анализ смысловых фрагментов: часть {index} из {len(chunks)}")
             result = sorted(candidates, key=lambda c: c.start)
+            if checkpoint_path is not None:
+                report_path = Path(checkpoint_path).with_name("qwen_analysis_report.json")
+                atomic_write_text(report_path, json.dumps({
+                    "chunks_total": len(chunks),
+                    "chunks_completed": completed_chunks,
+                    "candidate_count": len(result),
+                    "chunks": chunk_reports,
+                }, ensure_ascii=False, indent=2))
+                if not result and raw_responses:
+                    raw_path = Path(checkpoint_path).with_name("qwen_last_raw_response.txt")
+                    atomic_write_text(raw_path, "\n\n".join(raw_responses))
+            if progress:
+                progress(f"Смысловой анализ завершён: найдено кандидатов — {len(result)}")
             return result
         except SemanticError:
             raise
