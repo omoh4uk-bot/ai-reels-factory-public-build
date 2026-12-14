@@ -6,7 +6,7 @@
 AppId={{E24B79B4-4F80-4D67-8C55-8FDF0A12C1A7}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-DefaultDirName={localappdata}\Programs\AI Clip Factory
+DefaultDirName=D:\AI Clip Factory
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 DisableDirPage=yes
