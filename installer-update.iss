@@ -1,5 +1,5 @@
 #define MyAppName "AI Clip Factory"
-#define MyAppVersion "1.2.1"
+#define MyAppVersion "1.2.2"
 #define MyAppExeName "AI Clip Factory.exe"
 
 [Setup]
@@ -25,6 +25,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
+; Replace only the executable. Existing _internal runtime, models, and FFmpeg stay intact.
 Source: "dist\AI Clip Factory\AI Clip Factory.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
