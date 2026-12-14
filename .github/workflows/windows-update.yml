@@ -1,0 +1,55 @@
+name: Windows code-only updater
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-update.yml"
+      - "tools/build_update.ps1"
+      - "installer-update.iss"
+      - "pyproject.toml"
+      - "src/**"
+
+permissions:
+  contents: read
+
+jobs:
+  updater:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed." }
+
+      - name: Build application executable without models or FFmpeg
+        shell: pwsh
+        run: |
+          ./tools/build_update.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Code-only build failed." }
+
+      - name: Build small update installer
+        shell: pwsh
+        run: |
+          $Iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if (!$Iscc) { throw 'Inno Setup compiler not found.' }
+          & $Iscc.Source (Join-Path $PWD 'installer-update.iss')
+          if ($LASTEXITCODE -ne 0) { throw "Update installer build failed: $LASTEXITCODE" }
+
+      - name: Upload code-only updater
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Clip-Factory-Windows-Update
+          path: dist-installer/AI-Clip-Factory-Update-*
+          if-no-files-found: error
+          retention-days: 14
