@@ -12,9 +12,7 @@ on:
       - "tools/verify_release_assets.py"
       - "tools/report_bundle_sizes.py"
       - "installer.iss"
-      - "installer-update.iss"
       - "pyproject.toml"
-      - "src/**"
 
 permissions:
   contents: read
